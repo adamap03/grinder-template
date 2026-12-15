@@ -106,5 +106,5 @@ foreach ($r in $ready) {
   }
   $sure = @($found | Where-Object { $_.state -eq 'applied' }); $ask = @($found | Where-Object { $_.state -eq 'review' })
   Write-Host "$($r.App.Name): $($mine.Count) emails checked, $($sure.Count) clear, $($ask.Count) to check by hand, $late now unanswered$(if ($DryRun) { ' (trial run: nothing saved)' })"
-  if ($DryRun) { $found | ForEach-Object { '  {0,-8} {1,-9} {2} | {3} | {4} | {5} -> {6}' -f $_.state, $_.kind, ([string]$_.received).Substring(0, 10), $_.company, $_.sender, $_.subject, $(if ($_.after) { ($_.after | ConvertTo-Json -Compress) } else { '-' }) } }
+  if ($DryRun) { $found | ForEach-Object { '  {0,-8} {1,-9} {2} | {3} | {4} | {5} -> {6}' -f $_.state, $_.kind, ([string]$_.received).Substring(0, 10), "$($_.company) ($($_.position))", $_.sender, $_.subject, $(if ($_.after) { ($_.after | ConvertTo-Json -Compress) } else { '-' }) } }
 }

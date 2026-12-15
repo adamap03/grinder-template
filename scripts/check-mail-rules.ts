@@ -35,6 +35,14 @@ assert.deepEqual([r.app?.id, r.sure, r.patch], ['narro', true, { Status: 'Reject
 // Two roles at one firm: the role named in the email decides; none named = ask
 assert.deepEqual([d(mail('Arup', 'c@arup.com', 'Rail Technician', no))!.app?.id, d(mail('Arup', 'c@arup.com', 'Rail Technician', no))!.sure], ['arup-r', true]);
 assert.equal(d(mail('Arup', 'c@arup.com', 'Your application', no))!.sure, false);
+// Initials as the sender count as the firm's name
+assert.equal(firmIn(mail('HES Recruitment', 'no-reply@hes.scot', 'Unsuccessful Application - Thatching Craft Fellow', ''), 'Historic Environment Scotland'), 2);
+assert.equal(firmIn(mail('Reed', 'x@reed.co.uk', 'HES', ''), 'Historic Environment Scotland'), 0);
+// Not in the tracker: asked about when recent and the subject says so; newsletters and old emails are not
+const other = (subject: string, received: string) => d(mail('Acme Careers', 'x@acme.com', subject, `${no} This is about the role.`, received));
+assert.equal(other('Your application to Acme', '2026-12-08T10:00:00Z')?.app, null);
+assert.equal(other('Your application to Acme', '2026-10-08T10:00:00Z'), null);
+assert.equal(other('This week on the forum', '2026-12-08T10:00:00Z'), null);
 // Firm only mentioned in the text = ask
 assert.equal(d(mail('Agency', 'x@agency.com', 'Update', `Tony Gee and Partners: ${no}`))!.sure, false);
 // An email from before the application is not about it

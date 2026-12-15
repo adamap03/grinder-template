@@ -65,6 +65,9 @@ export function firmIn(mail: Pick<Mail, 'from' | 'address' | 'subject' | 'body'>
   if (!names.length) return 0;
   const head = words(`${mail.from} ${mail.subject}`), host = (mail.address.split('@')[1] ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (names.some((n) => head.includes(` ${n} `) || (n.replace(/ /g, '').length >= 4 && host.includes(n.replace(/ /g, ''))))) return 2;
+  // Its initials as the sender: "HES Recruitment" or hes.scot for Historic Environment Scotland.
+  const initials = full.split(' ').filter((w) => !/^(and|the|of|for)$/.test(w)).map((w) => w[0]).join('');
+  if (initials.length >= 3 && (words(mail.from).includes(` ${initials} `) || (mail.address.split('@')[1] ?? '').toLowerCase().split('.').includes(initials))) return 2;
   const text = words(newest(mail.body).slice(0, 2500));
   return text.includes(` ${full} `) ? 1 : 0;
 }
@@ -113,9 +116,12 @@ export function decide(mail: Mail, apps: AppRow[], education: boolean, now = Dat
   if (!kind) return null;
   const { app, sure } = findApp(mail, apps);
   if (!app) {
-    // An application that is not in the tracker: worth showing only when it is clearly about a job (or a course).
+    // An application that is not in the tracker: worth asking about only when it is recent, its subject says so itself,
+    // and it is clearly about a job (or a course). Everything else is newsletters and old news.
+    const recent = now - Date.parse(mail.received) <= 30 * DAY;
+    const said = !!kindOf({ subject: mail.subject, body: '' }) || /\byour\b.*\bapplication\b/i.test(mail.subject);
     const about = (education ? STUDY : JOB).test(`${mail.subject} ${newest(mail.body).slice(0, 1500)}`);
-    return kind !== 'interview' && about ? { kind, app: null, sure: false, patch: null } : null;
+    return kind !== 'interview' && recent && said && about ? { kind, app: null, sure: false, patch: null } : null;
   }
   const patch = patchFor(kind, app, mail.received, education, now);
   if (!patch && (kind !== 'interview' || CLOSED.has(app.Status ?? '') || app.Status === 'Interviewing')) return null; // already known

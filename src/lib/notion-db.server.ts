@@ -5,7 +5,7 @@
 //
 // ponytail: whole tables are loaded and filtered in memory, fine up to a few thousand rows per table; past that,
 // push eq-filters into Notion database queries.
-import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { DbResult, Filter, Query, Session, User } from '@/integrations/supabase/query';
 
 // t text, n number, b checkbox, j JSON (as text), f file, d date (shows in Notion Calendar), s select, u url
@@ -533,9 +533,11 @@ function secret() {
   return s;
 }
 const publicUser = (u: Row): User => ({ id: String(u['id']), email: String(u['email']), created_at: String(u['created_at']), role: String(u['role']) });
+// Ties a session to the current password, so changing or resetting it signs out every older session.
+const passwordMark = (u: Row) => createHash('sha256').update(String(u['password_hash'])).digest('base64url').slice(0, 12);
 function session(u: Row): Session {
-  const exp = Math.floor(Date.now() / 1000) + 30 * 86400;
-  const body = Buffer.from(JSON.stringify({ sub: u['id'], exp })).toString('base64url');
+  const exp = Math.floor(Date.now() / 1000) + 30 * 86400; // renewed while the app is in use (see refreshSession)
+  const body = Buffer.from(JSON.stringify({ sub: u['id'], exp, p: passwordMark(u) })).toString('base64url');
   const sig = createHmac('sha256', secret()).update(body).digest('base64url');
   return { access_token: `${body}.${sig}`, token_type: 'bearer', expires_at: exp, user: publicUser(u) };
 }
@@ -559,17 +561,17 @@ export async function verifyToken(token?: string | null): Promise<User | null> {
   const good = createHmac('sha256', secret()).update(body).digest();
   const given = Buffer.from(sig, 'base64url');
   if (given.length !== good.length || !timingSafeEqual(given, good)) return null;
-  let claims: { sub?: string; exp?: number };
+  let claims: { sub?: string; exp?: number; p?: string };
   try { claims = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
   if (!claims.sub || !claims.exp || claims.exp * 1000 < Date.now()) return null;
   const u = (await rows('users')).find((r) => r['id'] === claims.sub);
-  return u ? publicUser(u) : null;
+  return u && claims.p === passwordMark(u) ? publicUser(u) : null;
 }
 
 type AuthResult = { data: { session: Session | null; user: User | null }; error: { message: string } | null };
 const authFail = (message: string): AuthResult => ({ data: { session: null, user: null }, error: { message } });
 
-// ponytail: no sign-in rate limit; add one (per email + IP) before exposing this beyond a trusted audience.
+// Sign-in, sign-up and reset attempts are limited per email and per client in src/routes/api/db.ts.
 export function signUp(emailRaw: string, password: string): Promise<AuthResult> {
   const email = String(emailRaw || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return Promise.resolve(authFail('Enter a valid email address.'));
@@ -594,5 +596,38 @@ export async function changePassword(uid: string, password: string): Promise<Aut
   const u = (await rows('users')).find((r) => r['id'] === uid);
   if (!u) return authFail('User not found');
   await serial(() => updateRow('users', u, { password_hash: hash(password) }));
-  return { data: { session: null, user: publicUser(u) }, error: null };
+  const s = session(u); // a fresh session: the old one was tied to the old password
+  return { data: { session: s, user: s.user }, error: null };
+}
+/** A new 30-day session for someone already signed in, so people who keep using the app are never signed out. */
+export async function refreshSession(uid: string): Promise<AuthResult> {
+  const u = (await rows('users')).find((r) => r['id'] === uid);
+  if (!u) return authFail('User not found');
+  const s = session(u);
+  return { data: { session: s, user: s.user }, error: null };
+}
+
+// Password reset without email: the code is printed in the server log, so only whoever runs the server can use it
+// (like the setup code). One code per account, 15 minutes, 5 tries.
+const resets = new Map<string, { code: string; until: number; tries: number }>();
+export async function requestReset(emailRaw: string): Promise<AuthResult> {
+  const email = String(emailRaw || '').trim().toLowerCase();
+  if (await findEmail(email)) {
+    const code = randomBytes(4).toString('hex').toUpperCase();
+    resets.set(email, { code, until: Date.now() + 15 * 60_000, tries: 0 });
+    console.log(`\n[password reset] Code for ${email}: ${code} (valid for 15 minutes)\n`);
+  } else console.log('\n[password reset] A code was asked for, but no account uses that email address.\n');
+  return { data: { session: null, user: null }, error: null }; // same answer either way: never says whether an account exists
+}
+export async function resetPassword(emailRaw: string, code: string, password: string): Promise<AuthResult> {
+  const email = String(emailRaw || '').trim().toLowerCase();
+  const r = resets.get(email);
+  const given = Buffer.from(String(code || '').trim().toUpperCase());
+  const ok = !!r && r.until > Date.now() && r.tries < 5 && given.length === r.code.length && timingSafeEqual(given, Buffer.from(r.code));
+  if (!ok) { if (r) r.tries++; return authFail('That code is not right or has expired. Ask for a new one and use the latest code in the log.'); }
+  const u = await findEmail(email);
+  if (!u) return authFail('That code is not right or has expired.');
+  const done = await changePassword(String(u['id']), password);
+  if (!done.error) resets.delete(email);
+  return done;
 }

@@ -1,88 +1,71 @@
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { Shell } from '@/components/Shell';
 import { Button } from '@/components/Button';
 import { supabase } from '@/integrations/supabase/client';
 import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/reset-password')({
-  head: () =>
-    pageHead({
-      title: 'Reset Your Password — Grinder',
-      description: 'Choose a new password for your Grinder account.',
-      path: '/reset-password',
-      noindex: true,
-    }),
+  head: () => pageHead({ title: 'Reset your password — Grinder', description: 'Choose a new password for your account.', path: '/reset-password', noindex: true }),
   component: ResetPasswordPage,
 });
 
 const primary = 'inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50';
+const field = 'mt-1 w-full rounded-md border bg-glass-strong p-3 text-sm outline-none';
 
+/** Reset without email: ask for a code, read it in the app's log on the computer that runs it, choose a new password. */
 function ResetPasswordPage() {
   const navigate = useNavigate();
-  const [state, setState] = useState<'checking' | 'ready' | 'invalid' | 'done'>('checking');
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState('');
+  const [asked, setAsked] = useState(false);
+  const [f, setF] = useState({ email: '', code: '', password: '', again: '' });
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
-    const hash = window.location.hash;
-    const fromLink = hash.includes('type=recovery') || new URLSearchParams(window.location.search).has('code');
-    const linkError = new URLSearchParams(hash.slice(1)).get('error_description');
-    if (linkError) { setError(linkError.replace(/\+/g, ' ')); setState('invalid'); return; }
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') setState('ready');
-    });
-    const timer = window.setTimeout(async () => {
-      const { data: s } = await supabase.auth.getSession();
-      setState((cur) => (cur !== 'checking' ? cur : s.session && fromLink ? 'ready' : 'invalid'));
-    }, 1200);
-    return () => { data.subscription.unsubscribe(); window.clearTimeout(timer); };
-  }, []);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    if (password.length < 8) { setError('Use at least 8 characters.'); return; }
-    if (password !== confirm) { setError('The two passwords don’t match.'); return; }
-    setBusy(true);
-    const { error } = await supabase.auth.updateUser({ password });
-    if (error) { setError(error.message); setBusy(false); return; }
-    // Sign out everywhere so the old session can't be reused; sign in again with the new password.
-    await supabase.auth.signOut({ scope: 'global' });
+  async function ask(e?: React.FormEvent) {
+    e?.preventDefault(); setBusy(true); setError('');
+    const r = await supabase.auth.requestReset(f.email.trim());
     setBusy(false);
-    setState('done');
+    if (r.error) setError(r.error.message); else setAsked(true);
+  }
+  async function reset(e: React.FormEvent) {
+    e.preventDefault(); setError('');
+    if (f.password !== f.again) { setError('The two passwords are not the same.'); return; }
+    setBusy(true);
+    const r = await supabase.auth.resetPassword(f.email.trim(), f.code, f.password);
+    setBusy(false);
+    if (r.error) setError(r.error.message); else void navigate({ to: '/resume' });
   }
 
   return (
     <Shell>
-      <div className="mx-auto max-w-md py-12">
-        <div className="rounded-lg glass p-6">
-          <h1 className="mb-2 text-lg font-semibold">Reset your password</h1>
-          {state === 'checking' && <p className="text-sm text-muted-foreground">Checking your reset link…</p>}
-          {state === 'invalid' && (
-            <div className="space-y-4 text-sm">
-              <p>{error || 'This reset link is invalid or has expired.'} Request a new one from the sign-in form.</p>
-              <Link to="/resume" className="underline">Back to sign in</Link>
+      <div className="mx-auto max-w-md py-10">
+        <h1 className="font-display text-5xl">Reset your password</h1>
+        {!asked ? (
+          <form onSubmit={ask} className="mt-6 space-y-4 rounded-lg glass p-6">
+            <p className="text-sm text-muted-foreground">Enter the email address of your account. A code is then printed in the app's log on the computer that runs it; nothing is emailed.</p>
+            <label className="block text-xs">Email<input required type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} className={field} /></label>
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            <Button type="submit" disabled={busy} className={primary}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Get a code</Button>
+          </form>
+        ) : (
+          <form onSubmit={reset} className="mt-6 space-y-4 rounded-lg glass p-6">
+            <div className="text-sm text-muted-foreground">
+              <p>If that address has an account, its code is now in the app's log:</p>
+              <ol className="mt-2 list-decimal space-y-1 pl-5">
+                <li>Open Docker Desktop, then <b>Containers</b>, and click this app's container.</li>
+                <li>In <b>Logs</b>, find the last line starting with <b>[password reset]</b>.</li>
+              </ol>
+              <p className="mt-2">The code lasts 15 minutes.</p>
             </div>
-          )}
-          {state === 'ready' && (
-            <form className="space-y-4" onSubmit={submit}>
-              <p className="text-sm text-muted-foreground">Choose a new password. You’ll sign in with it afterwards.</p>
-              <label className="block text-xs">New password<input required minLength={8} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="New password" className="mt-1 w-full rounded-md border bg-glass-strong p-3 text-sm" /></label>
-              <label className="block text-xs">Confirm new password<input required minLength={8} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Confirm new password" className="mt-1 w-full rounded-md border bg-glass-strong p-3 text-sm" /></label>
-              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-              <Button type="submit" disabled={busy} className={primary}>{busy ? 'Saving…' : 'Save new password'}</Button>
-            </form>
-          )}
-          {state === 'done' && (
-            <div className="space-y-4 text-sm">
-              <p role="status">Your password was changed. Please sign in with your new password.</p>
-              <Button className={primary} onClick={() => navigate({ to: '/resume' })}>Go to sign in</Button>
-            </div>
-          )}
-        </div>
+            <label className="block text-xs">Code<input required maxLength={8} autoComplete="one-time-code" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} className={field} /></label>
+            <label className="block text-xs">New password (at least 8 characters)<input required minLength={8} maxLength={200} type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} className={field} /></label>
+            <label className="block text-xs">New password again<input required minLength={8} maxLength={200} type="password" autoComplete="new-password" value={f.again} onChange={(e) => setF({ ...f, again: e.target.value })} className={field} /></label>
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            <Button type="submit" disabled={busy} className={primary}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Set the new password and sign in</Button>
+            <Button onClick={() => void ask()} disabled={busy} className="text-xs underline">Get a new code</Button>
+          </form>
+        )}
       </div>
     </Shell>
   );

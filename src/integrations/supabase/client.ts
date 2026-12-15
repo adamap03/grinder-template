@@ -26,7 +26,14 @@ function setSession(s: Session | null, event: string) {
   for (const l of [...listeners]) l(event, s);
 }
 let memory: Session | null | undefined;
-const current = () => (memory === undefined ? (memory = stored()) : memory);
+let renewed = false;
+// The session, read once per page load. Sessions last 30 days; one that is more than a day old is renewed quietly, so
+// anyone who keeps using the app stays signed in.
+const current = () => {
+  if (memory === undefined) memory = stored();
+  if (memory && !renewed && memory.expires_at * 1000 - Date.now() < 29 * 864e5) { renewed = true; queueMicrotask(() => void authCall('refresh', {}, 'TOKEN_REFRESHED')); }
+  return memory;
+};
 
 async function call(body: Record<string, unknown>): Promise<DbResult> {
   const token = current()?.access_token;
@@ -83,14 +90,13 @@ export const supabase = {
     signInWithPassword: (c: { email: string; password: string }) => authCall('signin', { email: c.email, password: c.password }, 'SIGNED_IN'),
     signOut: async (_opts?: unknown) => { setSession(null, 'SIGNED_OUT'); return { error: null }; },
     updateUser: async (attrs: { password?: string }) => {
-      const r = await authCall('password', { password: attrs.password });
+      const r = await authCall('password', { password: attrs.password }, 'TOKEN_REFRESHED');
       if (!r.error) for (const l of [...listeners]) l('USER_UPDATED', current());
       return r;
     },
-    resetPasswordForEmail: async (_email: string, _opts?: unknown) => ({
-      data: null,
-      error: { message: "Password reset by email isn't available. Ask the site owner to reset your account." },
-    }),
+    // Reset without email: the code is printed in the server log (see requestReset in src/lib/notion-db.server.ts).
+    requestReset: (email: string) => authCall('reset-request', { email }),
+    resetPassword: (email: string, code: string, password: string) => authCall('reset', { email, code, password }, 'SIGNED_IN'),
     setSession: async (_tokens: unknown) => ({ data: { session: current() }, error: null }),
   },
 };

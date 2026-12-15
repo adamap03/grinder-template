@@ -9,7 +9,7 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("upload"), path: z.string().max(400), name: z.string().max(200), type: z.string().max(200), data: z.string().max(15_000_000) }),
   z.object({ op: z.literal("download"), path: z.string().max(400) }),
   z.object({ op: z.literal("remove"), paths: z.array(z.string().max(400)).max(20) }),
-  z.object({ op: z.literal("auth"), action: z.enum(["signup", "signin", "password"]), email: z.string().max(254).optional(), password: z.string().max(200).optional() }),
+  z.object({ op: z.literal("auth"), action: z.enum(["signup", "signin", "password", "refresh", "reset-request", "reset"]), email: z.string().max(254).optional(), password: z.string().max(200).optional(), code: z.string().max(20).optional() }),
 ]);
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -41,7 +41,7 @@ export const Route = createFileRoute("/api/db")({
             case "auth": {
               const { clientKey, hit, reset } = await import("@/lib/rate-limit");
               const email = (b.email ?? "").trim().toLowerCase();
-              if (b.action !== "password" && (!hit(`auth-ip:${clientKey(request)}`, 20, 15 * 60_000) || !hit(`auth-email:${email}`, 10, 15 * 60_000)))
+              if (b.action !== "password" && b.action !== "refresh" && (!hit(`auth-ip:${clientKey(request)}`, 20, 15 * 60_000) || !hit(`auth-email:${email}`, 10, 15 * 60_000)))
                 return json({ data: null, error: { message: "Too many attempts. Please wait 15 minutes and try again." } }, 429);
               if (b.action === "signup") return json(await db.signUp(b.email ?? "", b.password ?? ""));
               if (b.action === "signin") {
@@ -49,7 +49,10 @@ export const Route = createFileRoute("/api/db")({
                 if (!r.error) reset(`auth-email:${email}`);
                 return json(r);
               }
+              if (b.action === "reset-request") return json(await db.requestReset(b.email ?? ""));
+              if (b.action === "reset") return json(await db.resetPassword(b.email ?? "", b.code ?? "", b.password ?? ""));
               if (!user) return json({ data: null, error: { message: "Sign in first." } }, 401);
+              if (b.action === "refresh") return json(await db.refreshSession(user.id));
               return json(await db.changePassword(user.id, b.password ?? ""));
             }
           }

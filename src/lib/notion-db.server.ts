@@ -37,7 +37,7 @@ const TABLES: Record<string, Spec> = {
   // letter as plain text, also read once from uploaded files so new drafts can draw on similar past letters.
   cover_letters: { title: 'Past cover letters', cols: { name: 't', id: 't', user_id: 't', date: 'd', file: 'f', notes: 't', text: 't', data: 'j', parsed: 'j', created_at: 't', updated_at: 't' }, key: ['id'], owner: true, defaults: { notes: '', text: '' } },
   // Engineering job search (Scotland first): shortlist from Discover, applications, preparation, contacts, profile.
-  shortlist: { title: 'Shortlist', cols: { name: 't', id: 't', user_id: 't', company_number: 't', town: 't', postcode: 't', website: 'u', careers_url: 'u', summary: 't', sic: 't', size: 't', notes: 't', tags: 't', vacancy_count: 'n?', vacancies: 'j', vacancy_note: 't', checked_at: 't?', embeddable: 't', provider: 't', created_at: 't' }, key: ['user_id', 'company_number'], owner: true, defaults: { provider: '', town: '', postcode: '', summary: '', sic: '', size: '', notes: '', tags: '', vacancies: [], vacancy_note: '', embeddable: '' } },
+  shortlist: { title: 'Shortlist', cols: { name: 't', id: 't', user_id: 't', company_number: 't', town: 't', postcode: 't', website: 'u', careers_url: 'u', summary: 't', sic: 't', size: 't', notes: 't', tags: 't', vacancy_count: 'n?', vacancies: 'j', vacancy_note: 't', checked_at: 't?', embeddable: 't', provider: 't', deadline: 't', created_at: 't' }, key: ['user_id', 'company_number'], owner: true, defaults: { provider: '', deadline: '', town: '', postcode: '', summary: '', sic: '', size: '', notes: '', tags: '', vacancies: [], vacancy_note: '', embeddable: '' } },
   firm_fit: { title: 'Firm fit', cols: { name: 't', id: 't', user_id: 't', company_number: 't', tier: 'n?', score: 'n?', reason: 't', scored_at: 't' }, key: ['user_id', 'company_number'], owner: true, defaults: { reason: '' } },
   // Discover search, editable in Notion: each row maps words in the search box to sectors and name filters.
   // Footer links (GitHub, YouTube, LinkedIn): paste a URL into a row to make its icon a link. Read by site.functions.ts.
@@ -99,7 +99,7 @@ function notion(path: string, body?: unknown, method = 'POST'): Promise<any> {
 // Education version: what its Notion tables and columns are called (the code uses the same keys in both versions).
 const EDU_TABLES: Record<string, { title: string; names?: Record<string, string> }> = {
   directory_firms: { title: 'Courses and funding', names: { provider: 'University or provider', size: 'Details', work_type: 'Subject', sector: 'Type', deadline: 'Deadline', website: 'Course page', specialisms: 'Topics', town: 'Town' } },
-  shortlist: { title: 'Shortlist', names: { provider: 'University or provider', careers_url: 'Course page', vacancies: 'Openings', vacancy_count: 'Openings count', vacancy_note: 'Openings note' } },
+  shortlist: { title: 'Shortlist', names: { provider: 'University or provider', deadline: 'Deadline', careers_url: 'Course page', vacancies: 'Openings', vacancy_count: 'Openings count', vacancy_note: 'Openings note' } },
   applications: { title: 'Applications', names: { Company: 'University or provider', Position: 'Course or grant', 'Salary Range': 'Fees or funding' } },
   cover_letters: { title: 'Personal statements' },
   firm_fit: { title: 'Course fit' }, firm_lookups: { title: 'Course lookups' },

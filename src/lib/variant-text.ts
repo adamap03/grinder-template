@@ -117,4 +117,5 @@ export const EDU_TEXT: Record<string, string> = {
   "Reading the job posting…": "Reading the page…",
   "Researching the role and company…": "Researching the course and university…",
   "Deep research: use your resume and live role research": "Deep research: use your CV and live research on the course",
+  "LETTER EDITOR": "STATEMENT EDITOR",
 };

@@ -252,7 +252,7 @@ export function CoverLetterCreator({ letterId }: { letterId?: string | undefined
       </div>
       <div className="grid overflow-hidden rounded-lg border bg-glass-strong lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
         <div className="min-w-0 space-y-3 border-r p-5 lg:max-h-[85vh] lg:overflow-y-auto">
-          <p className="text-xs font-semibold">LETTER EDITOR</p>
+          <p className="text-xs font-semibold">{tx("LETTER EDITOR")}</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={tx("Firm")} value={l.company} onChange={(company) => set({ company })} />
             <Field label={tx("Role or scheme")} value={l.role} onChange={(role) => set({ role })} />

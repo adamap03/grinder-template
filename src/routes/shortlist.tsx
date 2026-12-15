@@ -24,7 +24,7 @@ type Vacancy = { title: string; location: string; url: string; closing_date: str
 const isNew = (v: Vacancy) => !v.baseline && !!v.first_seen && Date.now() - Date.parse(v.first_seen) < 7 * 24 * 3600_000;
 type Firm = {
   id: string; name: string; company_number: string; town: string; website: string | null; careers_url: string | null; summary: string; sic: string; size: string; notes: string; tags: string;
-  vacancies: Vacancy[] | null; vacancy_note: string; checked_at: string | null; embeddable: string; provider?: string;
+  vacancies: Vacancy[] | null; vacancy_note: string; checked_at: string | null; embeddable: string; provider?: string; deadline?: string;
 };
 // Sector tags come from the one list in src/lib/sectors.ts (same as Discover); tags store the sector label.
 const SECTORS = SECTOR_LIST.map((s) => s.label);
@@ -122,7 +122,7 @@ function ShortlistPage() {
                   </div>
                   <p className="mt-3 line-clamp-2 text-sm text-muted-foreground">{c.notes || domain}</p>
                   <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <span className="truncate">{c.town || '—'}</span>
+                    <span className="truncate">{[c.town, c.deadline && `apply by ${c.deadline}`].filter(Boolean).join(' · ') || '—'}</span>
                     {(() => {
                       const a = appsFor(c);
                       return a.length
@@ -312,7 +312,7 @@ function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
   // Education: the shortlisted course is what is applied for, at its university; careers: the role is typed in.
   const company = isEdu ? firm.provider || firm.name : firm.name;
   const [role, setRole] = useState(isEdu ? firm.name : '');
-  const [closing, setClosing] = useState('');
+  const [closing, setClosing] = useState(firm.deadline ?? ''); // known from Discover (education version)
   const [status, setStatus] = useState('Applying');
   const [applied, setApplied] = useState('');
   const [msg, setMsg] = useState('');
@@ -328,7 +328,7 @@ function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
     }).select('id,Position,Status,Closing Date,date').single();
     if (error || !data) { setMsg('Could not add. Please retry.'); return; }
     setApps((a) => [...a, data as unknown as AppRow]);
-    setRole(isEdu ? firm.name : ''); setClosing(''); setApplied(''); setStatus('Applying');
+    setRole(isEdu ? firm.name : ''); setClosing(firm.deadline ?? ''); setApplied(''); setStatus('Applying');
     setMsg('Added to your application tracker.');
     setTimeout(() => setMsg(''), 2500);
   }

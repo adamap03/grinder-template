@@ -178,7 +178,7 @@ function DiscoverPage() {
       return;
     }
     const { data: added, error } = await supabase.from('shortlist').upsert({
-      name: f.name, company_number: f.number, town: f.town, postcode: f.postcode, sic: f.sectors.join(', '), size: f.size, website: f.website || null, provider: f.provider,
+      name: f.name, company_number: f.number, town: f.town, postcode: f.postcode, sic: f.sectors.join(', '), size: f.size, website: f.website || null, provider: f.provider, deadline: f.deadline,
       // Education: the page to follow is the course's own page, else the page that lists it.
       tags: f.sector, careers_url: (isEdu ? f.website || f.listing_url : f.careers_url) || null,
       ...(l && typeof l === 'object' ? { website: l.website ?? (f.website || null), careers_url: isEdu ? l.website ?? (f.website || f.listing_url || null) : l.careers_url ?? (f.careers_url || null), summary: l.summary } : {}),

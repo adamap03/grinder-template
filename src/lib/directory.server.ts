@@ -9,6 +9,7 @@ import { careersPageOf } from './careers.server';
 import { firmKey as nameKey, hostOf } from './firm-key';
 import { locate, locateAbroad } from './locate';
 import { countryName, isCountry } from './places.ts';
+import { courseKey } from './firm-key.ts';
 import { DEFAULT_SECTOR, OTHER_SECTOR, SECTORS, SUBJECT_LIST, isSectorKey, sectorKeyOf, type SectorKey } from './sectors';
 import { isEdu } from './variant.ts';
 import { supabaseAdmin } from '@/integrations/supabase/client.server';
@@ -66,8 +67,6 @@ const alreadyListed = (known: DirFirm[], id: string, name: string, website: stri
   // One university offers many courses, so in the education version only the same course at the same provider matches.
   isEdu ? known.some((k) => k.id !== id && courseKey(k.name, k.provider ?? '') === courseKey(name, provider)) : known.some((k) => k.id !== id && (nameKey(k.name) === nameKey(name) || (!!hostOf(website) && hostOf(k.website) === hostOf(website))));
 
-const plain = (s: string) => s.toLowerCase().replace(/\b(the|university|of|college|in|and)\b|[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
-export const courseKey = (name: string, provider: string) => `${plain(name)}|${plain(provider)}`;
 
 // ---------- reading, one run per sector ----------
 // Each sector has its own run: progress, problems and new-firm count belong to that sector only, so the Surveyors

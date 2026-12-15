@@ -18,3 +18,12 @@ export function sameFirm(a: string, b: string): boolean {
   const [x, y] = [firmKey(a), firmKey(b)].sort((p, q) => p.length - q.length) as [string, string];
   return !!x && (x === y || (x.length >= 4 && y.startsWith(`${x} `)));
 }
+
+/** Education: the one way courses are matched. "MSc in X", "X" and "Master of Science (MSc) in X" at the same
+ *  university are one course; other awards (MRes, PhD) stay apart. */
+const plain = (s: string) => s.toLowerCase().replace(/\b(the|university|of|college|in|and)\b|[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+export const courseKey = (name: string, provider: string) => `${plain(name.replace(/\bmaster of science\b|\bm\.?sc\b\.?/gi, ' '))}|${plain(provider)}`;
+
+/** Education: whether a fee text says this person pays nothing ("Free for EU citizens", "No tuition fee."), for when the
+ *  amount itself was left empty. */
+export const saysFree = (fee: string) => /^(free\b(?!\s+for\s+(the\s+)?first)|no tuition fees?\b(?!\s+(is |are |was |were )?(info|found|listed|stated|given|published|shown)))/i.test(fee.trim());

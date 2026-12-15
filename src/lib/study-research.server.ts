@@ -7,7 +7,8 @@
 // read on an official page is marked as not confirmed; a rank without a source page is left empty.
 import { z } from 'zod';
 import { claudeObject, claudeResearch, fetchPage } from './claude.server';
-import { courseKey, directoryFirms, placeOf, slug, type DirFirm } from './directory.server';
+import { directoryFirms, placeOf, slug, type DirFirm } from './directory.server';
+import { courseKey, saysFree } from './firm-key.ts';
 import { forgetFirms, RESEARCH_SOURCE } from './firms.server';
 import { countriesOf, countryName, isCountry, partsOf, placeLabel } from './places.ts';
 import { EDU_TYPES, SUBJECT_LIST } from './sectors';
@@ -201,7 +202,7 @@ ${await profileText(uid)}`);
             ...(mine ?? { careers_url: '', email: '', phone: '', contact: '', address: '' }), id: mine?.id ?? id,
             name: i.name, provider: i.provider, source: RESEARCH_SOURCE, listing_url: i.url, website: i.url, description: [i.description, i.entry && `Entry: ${i.entry}`].filter(Boolean).join(' '),
             ...(await placeOf(i.town, c.code)), size: i.details, specialisms: i.topics, work_type: i.subject, sector: i.type, deadline: /^\d{4}-\d{2}-\d{2}$/.test(i.deadline) ? i.deadline : '',
-            tuition: i.tuition, tuition_eur: i.type === 'grant' ? null : i.tuition_eur, funding: i.funding, language: i.language, deadline_note: i.deadline_note, confirmed: i.confirmed, crawled_at: new Date().toISOString(),
+            tuition: i.tuition, tuition_eur: i.type === 'grant' ? null : i.tuition_eur ?? (saysFree(i.tuition) ? 0 : null), funding: i.funding, language: i.language, deadline_note: i.deadline_note, confirmed: i.confirmed, crawled_at: new Date().toISOString(),
           };
           const w = await supabaseAdmin.from('directory_firms').upsert(row);
           if (w.error) { run.errors.push(`${i.name}: ${w.error.message}`); continue; }

@@ -224,7 +224,7 @@ const TTL = 60_000;
 // Shared tables are also written by the other version: re-read them almost every time, so an edit made there is seen here
 // before it could be overwritten. (Accounts are re-read when a sign-in doesn't match, see freshUser.)
 const ttlOf = (t: string) => (isShared(t) && t !== 'users' ? 4_000 : TTL);
-const replayOf = (t: string) => (isShared(t) ? 15_000 : 120_000);
+const replayOf = (t: string) => (isShared(t) ? 8_000 : 120_000);
 const cache = new Map<string, { at: number; rows: Row[] }>();
 const loading = new Map<string, Promise<Row[]>>();
 // Notion's database query can lag a few seconds behind writes; recent writes are replayed over each reload.
@@ -598,8 +598,10 @@ export async function verifyToken(token?: string | null): Promise<User | null> {
   let claims: { sub?: string; exp?: number; p?: string };
   try { claims = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
   if (!claims.sub || !claims.exp || claims.exp * 1000 < Date.now()) return null;
-  // Not matching may only mean the password was just changed in the other version: look again before refusing.
-  for (const maxAge of PARTNER ? [undefined, 4_000] : [undefined]) {
+  // Not matching may only mean the password was just changed in the other version: look again before refusing, twice,
+  // because Notion can take a few seconds to show a change.
+  for (const maxAge of PARTNER ? [undefined, 4_000, 0] : [undefined]) {
+    if (maxAge === 0) await sleep(2_500);
     const u = (await rows('users', maxAge)).find((r) => r['id'] === claims.sub);
     if (u && claims.p === passwordMark(u)) return publicUser(u);
   }

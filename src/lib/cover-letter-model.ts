@@ -70,6 +70,7 @@ export const LetterSchema = z.object({
   format: LetterFormatSchema,
   inspiredBy: z.array(z.string()), // names of the past letters Claude drew on
   check: z.array(z.string()), // things the draft could not know (to fill in or confirm)
+  copy: z.string().default(''), // " (copy)" on a duplicate's name, until its firm or role is changed
 });
 export type Letter = z.infer<typeof LetterSchema>;
 export type LetterFormat = z.infer<typeof LetterFormatSchema>;
@@ -80,7 +81,7 @@ export const ACCENT_RGB = { charcoal: [42, 42, 42], green: [38, 86, 60], blue: [
 export const todayLong = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 export function blankLetter(type: LetterType, sender: Letter['sender']): Letter {
-  return { type, company: '', role: '', sender, date: todayLong(), recipient: tx("Hiring Manager"), salutation: tx("Dear Hiring Manager,"), paragraphs: [''], signOff: 'Yours sincerely,', format: defaultLetterFormat, inspiredBy: [], check: [] };
+  return { type, company: '', role: '', sender, date: todayLong(), recipient: tx("Hiring Manager"), salutation: tx("Dear Hiring Manager,"), paragraphs: [''], signOff: 'Yours sincerely,', format: defaultLetterFormat, inspiredBy: [], check: [], copy: '' };
 }
 
 /** Saved rows may predate a field; fill gaps so an old letter always opens. */

@@ -2,7 +2,7 @@ import { isEdu, tx } from '@/lib/variant.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useServerFn } from '@tanstack/react-start';
 import { useNavigate } from '@tanstack/react-router';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Download, FileText, Loader2, Minus, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Copy, Download, FileText, Loader2, Minus, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import { DocumentHistory } from '@/components/DocumentHistory';
 import { uploadDocumentFn } from '@/lib/documents.functions';
 import { supabase } from '@/integrations/supabase/client';
@@ -10,6 +10,7 @@ import { Button } from '@/components/Button';
 import { draftCoverLetter, pastLetterParts } from '@/lib/cover-letter.functions';
 import { viewDocument } from '@/lib/documents.functions';
 import { DocumentViewer, type Viewed } from '@/components/DocumentViewer';
+import { copyName } from '@/lib/copy-name.ts';
 import { ACCENT_RGB, LETTER_NOUN, LETTER_TYPES, isStatement, blankLetter, letterDOCX, letterPDF, letterText, readLetter, todayLong, type Letter, type LetterType } from '@/lib/cover-letter-model';
 
 // Preparation > Create new cover letter: pick a letter type, give the firm, role and advert, and Claude drafts a letter
@@ -26,7 +27,7 @@ async function senderFromCV(): Promise<Letter['sender']> {
 }
 type Made = { id: string; name: string; at: string; letter: Letter };
 const toBase64 = (buf: ArrayBuffer) => { let s = ''; const bytes = new Uint8Array(buf); for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
-const nameOf = (l: Letter) => `${LETTER_NOUN} – ${[l.company, l.role].filter(Boolean).join(' – ') || 'draft'}`;
+const nameOf = (l: Letter) => `${LETTER_NOUN} – ${[l.company, l.role].filter(Boolean).join(' – ') || 'draft'}${l.copy}`;
 
 export function CoverLetterCreator({ letterId }: { letterId?: string | undefined }) {
   const navigate = useNavigate();
@@ -67,29 +68,40 @@ export function CoverLetterCreator({ letterId }: { letterId?: string | undefined
   useEffect(() => { if (signedIn && !letter) void loadMine(); }, [signedIn, letter]);
   const openMade = (id: string) => void navigate({ to: '/preparation', search: { tab: 'create', letter: id } });
 
-  // A past letter as a starting point: one made here opens as it is; an uploaded file is split into editable parts
-  // (word for word) and opened as a new letter, leaving the file untouched.
+  /** Saves a copy under its own name and opens it; the letter it came from stays as it is. */
+  async function saveCopy(l: Letter, from: string) {
+    const r = await supabase.from('cover_letters').select('name');
+    const taken = (r.data ?? []).map((d) => String(d['name'])), plain = nameOf({ ...l, copy: '' });
+    await create({ ...l, copy: taken.includes(plain) ? copyName(plain, taken).slice(plain.length) : '', inspiredBy: [from], check: [] });
+  }
+  async function duplicate(l: Letter) {
+    setError(''); setBusy('Duplicating…');
+    try { await saveCopy(l, nameOf(l)); } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+  }
+  // Duplicate on a past letter: one made here is copied; an uploaded file is split into editable parts (word for word)
+  // and saved as a new letter, leaving the file untouched. Only ever on request, never by uploading.
   async function pickPast(id: string) {
-    setError(''); setBusy('Reading the letter and splitting it into editable parts…');
+    setError(''); setBusy('Making an editable copy…');
     try {
       const r = await parts({ data: { id } });
       if (!r.ok) throw new Error(r.error);
-      if (r.letter) { openMade(id); return; }
+      if (r.letter) { await saveCopy(r.letter, r.from); return; }
       const x = r.parts!;
       const cv = await senderFromCV();
-      await create({ ...blankLetter(LETTER_TYPES[0]!.id, { name: x.sender_name || cv.name, contact: x.sender_contact || cv.contact }),
+      await saveCopy({ ...blankLetter(LETTER_TYPES[0]!.id, { name: x.sender_name || cv.name, contact: x.sender_contact || cv.contact }),
         company: x.company, role: x.role, date: x.date || todayLong(), recipient: x.recipient || tx("Hiring Manager"), salutation: x.salutation || tx("Dear Hiring Manager,"),
-        paragraphs: x.paragraphs.length ? x.paragraphs : [''], signOff: x.sign_off || 'Yours sincerely,', inspiredBy: [r.from] });
+        paragraphs: x.paragraphs.length ? x.paragraphs : [''], signOff: x.sign_off || 'Yours sincerely,' }, r.from);
     } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
   }
+  // Keeps the file and shows it. It does not make an editable letter: that is what Duplicate is for.
   async function upload(file: File) {
     setError('');
     if (file.size > 5 * 1024 * 1024) { setError('The file is larger than 5 MB.'); return; }
     setBusy('Uploading…');
     const r = await uploadFile({ data: { kind: 'Cover letter', name: file.name, type: file.type || 'application/octet-stream', data: toBase64(await file.arrayBuffer()), date: null } }).catch((e: Error) => ({ ok: false as const, error: e.message }));
-    setHistoryKey((k) => k + 1);
-    if (!r.ok || !r.id) { setBusy(''); setError(r.ok ? tx("Uploaded, but it could not be opened. Choose it under Past cover letters.") : r.error); return; }
-    await pickPast(r.id);
+    setHistoryKey((k) => k + 1); setBusy('');
+    if (!r.ok || !r.id) { setError(r.ok ? tx("Uploaded, but it could not be opened. Choose it under Past cover letters.") : r.error); return; }
+    await showPast({ id: r.id, name: file.name });
   }
   async function scratch() {
     setBusy('Starting…');
@@ -130,7 +142,8 @@ export function CoverLetterCreator({ letterId }: { letterId?: string | undefined
     } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
   }
 
-  function change(next: Letter) {
+  function change(to: Letter) {
+    const next = letter && (to.company !== letter.company || to.role !== letter.role) ? { ...to, copy: '' } : to; // a letter of its own now
     setLetter(next); setSaved('Unsaved changes');
     clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
@@ -175,7 +188,7 @@ export function CoverLetterCreator({ letterId }: { letterId?: string | undefined
       <>
         <div onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files[0]; if (f && !busy) void upload(f); }} className={`resume-upload my-5 flex flex-wrap items-center gap-4 rounded-lg border-2 border-dashed glass px-5 py-4 ${dragging ? 'ring-2 ring-ring' : ''}`}>
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-sage/35"><Upload className="h-5 w-5" /></div>
-          <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold">{tx("Start with a cover letter")}</h2><p className="text-sm text-muted-foreground">{tx("Drop your PDF or DOCX here · up to 5 MB. It is kept in Past cover letters and opened as an editable letter.")}</p></div>
+          <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold">{tx("Start with a cover letter")}</h2><p className="text-sm text-muted-foreground">{tx("Drop your PDF or DOCX here · up to 5 MB. It is kept in Past cover letters as it is.")}</p></div>
           <label className={`${primary} cursor-pointer ${busy ? 'pointer-events-none opacity-50' : ''}`}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{isEdu ? 'Upload statement' : 'Upload cover letter'}<input type="file" accept=".pdf,.doc,.docx,.odt,.txt" className="sr-only" disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} /></label>
         </div>
         {busy && <p role="status" className="mb-3 flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />{busy}</p>}
@@ -195,7 +208,7 @@ export function CoverLetterCreator({ letterId }: { letterId?: string | undefined
                   <div className="min-w-0"><p className="truncate font-medium">{viewing.name}</p><p className="text-xs text-muted-foreground">{tx("Past cover letter (uploaded file)")}</p></div>
                   <div className="flex gap-2">
                     <Button onClick={() => setViewing(null)} className={secondary}><ArrowLeft className="h-4 w-4" />Current letter</Button>
-                    <Button disabled={!!busy} onClick={() => void pickPast(viewing.id)} className={primary}><FileText className="h-4 w-4" />Use</Button>
+                    <Button disabled={!!busy} onClick={() => void pickPast(viewing.id)} className={primary}><Copy className="h-4 w-4" />Duplicate to edit</Button>
                   </div>
                 </div>
                 <div className="h-[78vh] overflow-hidden rounded-lg border bg-glass-strong">
@@ -206,7 +219,10 @@ export function CoverLetterCreator({ letterId }: { letterId?: string | undefined
               <div className="space-y-3 py-5">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0"><p className="truncate font-medium">{latest.name}</p><p className="text-xs text-muted-foreground">Edited {new Date(latest.at).toLocaleDateString()}</p></div>
-                  <Button onClick={() => openMade(latest.id)} className={primary}><FileText className="h-4 w-4" />Edit</Button>
+                  <div className="flex shrink-0 gap-2">
+                    <Button disabled={!!busy} onClick={() => void duplicate(latest.letter)} className={secondary}><Copy className="h-4 w-4" />Duplicate</Button>
+                    <Button onClick={() => openMade(latest.id)} className={primary}><FileText className="h-4 w-4" />Edit</Button>
+                  </div>
                 </div>
                 <div className="h-[78vh] overflow-hidden rounded-lg border bg-glass-strong"><LetterPreview letter={latest.letter} fit onClick={() => openMade(latest.id)} /></div>
                 {others.length > 0 && <div><p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">{tx("Other cover letters")}</p><div className="grid gap-2 sm:grid-cols-2">{others.map((m) => <Button key={m.id} onClick={() => setShownId(m.id)} className="flex items-center gap-3 rounded-lg glass p-3 text-left"><FileText className="h-6 w-6 shrink-0 text-muted-foreground" /><div className="min-w-0"><div className="truncate text-sm font-medium">{m.name}</div><div className="text-xs text-muted-foreground">Edited {new Date(m.at).toLocaleDateString()}</div></div></Button>)}</div></div>}
@@ -215,7 +231,7 @@ export function CoverLetterCreator({ letterId }: { letterId?: string | undefined
           </div>
           <div className="min-w-0 lg:pt-5">
             <DocumentHistory key={historyKey} kind="Cover letter" title={tx("Past cover letters")} className="mt-0" onUse={(d) => void pickPast(d.id)} onOpen={(d) => void showPast(d)} onSelect={select} selectedId={viewing?.id ?? latest?.id}
-              intro={tx("Your uploaded and created cover letters, newest first. Click a dot to show that letter on the left. Use opens an editable copy of an uploaded one (the file stays as it is).")} />
+              intro={tx("Your uploaded and created cover letters, newest first. Click a dot to show that letter on the left. Duplicate makes an editable copy and leaves the original as it is.")} />
           </div>
         </div>
       </>
@@ -234,10 +250,12 @@ export function CoverLetterCreator({ letterId }: { letterId?: string | undefined
           <div><p className="font-semibold">{nameOf(l)}</p><p role="status" className="flex items-center gap-1 text-xs text-muted-foreground"><Check className="h-3 w-3" />{saved || 'Saved'}</p></div>
         </div>
         <div className="flex gap-2">
+          <Button disabled={!!busy || /^(Unsaved|Saving)/.test(saved)} title="Make a copy to change; this one stays as it is" onClick={() => void duplicate(l)} className={secondary}><Copy className="h-4 w-4" />Duplicate</Button>
           <Button onClick={() => void letterPDF(l)} className={secondary}><Download className="h-4 w-4" />PDF</Button>
           <Button onClick={() => void letterDOCX(l)} className={secondary}><Download className="h-4 w-4" />Word</Button>
         </div>
       </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {(l.inspiredBy.length > 0 || l.check.length > 0) && (
         <div className="grid gap-3 md:grid-cols-2">
           {l.inspiredBy.length > 0 && <div className="rounded-lg glass p-4 text-sm"><p className="font-semibold">{tx("Drew on your past letters")}</p><ul className="mt-1 list-disc pl-5 text-muted-foreground">{l.inspiredBy.map((n) => <li key={n}>{n}</li>)}</ul></div>}

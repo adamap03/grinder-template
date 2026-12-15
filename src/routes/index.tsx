@@ -289,16 +289,6 @@ function DiscoverPage() {
                         <div className="font-medium">{f.name}</div>
                         <div className="text-xs text-muted-foreground">{[f.provider, f.town, f.nationName, f.size, f.source !== 'IStructE Find an Engineer' ? f.source : ''].filter(Boolean).join(' · ')}</div>
                         {f.deadline && <div className={`mt-1 text-xs font-medium ${f.closed ? 'text-muted-foreground line-through' : ''}`}>{f.closed ? 'Closed' : 'Apply by'} {new Date(`${f.deadline}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</div>}
-                        {isEdu && f.deadline_note && <div className="mt-0.5 text-xs text-muted-foreground">{f.deadline ? '' : 'Deadline: '}{f.deadline_note}</div>}
-                        {isEdu && (f.tuition || f.funding || f.qs_rank != null || f.qs_subject || f.language) && (
-                          <dl className="mt-2 grid gap-1 text-xs [&_dt]:inline [&_dt]:font-medium [&_dd]:inline [&_dd]:text-muted-foreground">
-                            {f.tuition && <div><dt>Tuition: </dt><dd>{f.tuition}</dd></div>}
-                            {f.funding && <div><dt>Funding: </dt><dd>{f.funding}</dd></div>}
-                            {(f.qs_rank != null || f.qs_subject) && <div><dt>QS: </dt><dd>{[f.qs_rank != null ? `world ${f.qs_rank}` : '', f.qs_subject].filter(Boolean).join(' · ')}{/^https?:/.test(f.qs_source) && <> · <a href={f.qs_source} target="_blank" rel="noreferrer" className="underline">source</a></>}</dd></div>}
-                            {f.language && <div><dt>Taught in: </dt><dd>{f.language}</dd></div>}
-                          </dl>
-                        )}
-                        {f.researched && !f.confirmed && <div className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">Fee or deadline not confirmed on an official page. Check it before relying on it.</div>}
                         <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
                           {f.offices > 1 && <button type="button" aria-expanded={openOffices === f.number} onClick={() => setOpenOffices((o) => (o === f.number ? null : f.number))} className="whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary hover:bg-primary/20">UK-wide · {f.offices} offices {openOffices === f.number ? '▴' : '▾'}</button>}
                         </div>
@@ -323,6 +313,16 @@ function DiscoverPage() {
                       {f.careers_url && <a href={f.careers_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs">{tx("Careers page")}<ExternalLink className="h-3 w-3" /></a>}
                       </div>
                     </div>
+                    {isEdu && f.deadline_note && <div className="mt-0.5 text-xs text-muted-foreground">{f.deadline ? '' : 'Deadline: '}{f.deadline_note}</div>}
+                    {isEdu && (f.tuition || f.funding || f.qs_rank != null || f.qs_subject || f.language) && (
+                      <dl className="mt-2 grid gap-1 text-xs [&_dt]:inline [&_dt]:font-medium [&_dd]:inline [&_dd]:text-muted-foreground">
+                        {f.tuition && <div><dt>Tuition: </dt><dd>{f.tuition}</dd></div>}
+                        {f.funding && <div><dt>Funding: </dt><dd>{f.funding}</dd></div>}
+                        {(f.qs_rank != null || f.qs_subject) && <div><dt>QS: </dt><dd>{[f.qs_rank != null ? `world ${f.qs_rank}` : '', f.qs_subject].filter(Boolean).join(' · ')}{/^https?:/.test(f.qs_source) && <> · <a href={f.qs_source} target="_blank" rel="noreferrer" className="underline">source</a></>}</dd></div>}
+                        {f.language && <div><dt>Taught in: </dt><dd>{f.language}</dd></div>}
+                      </dl>
+                    )}
+                    {f.researched && !f.confirmed && <div className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">Fee or deadline not confirmed on an official page. Check it before relying on it.</div>}
                     {f.sectors.length > 0 && <p className="mt-2 text-xs text-muted-foreground">{f.sectors.join(' · ')}</p>}
                     {fit && <p className="mt-2 text-sm"><span className="font-medium">{BANDS[fit.tier]?.name}{fit.score != null ? ` · ${fit.score}/100` : ''}:</span> {fit.reason}</p>}
                     {l === 'loading' && <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("Reading this firm's website…")}</p>}

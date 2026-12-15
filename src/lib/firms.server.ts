@@ -23,6 +23,8 @@ export type Firm = DirFirm & { specs: string[]; offices: number; regions: Region
 export const RESEARCH_SOURCE = 'Course research';
 
 let _cache: { at: number; firms: Firm[] } | null = null;
+/** Call after saving firms or courses, so the next list shows them instead of the last minute's. */
+export const forgetFirms = () => { _cache = null; };
 async function firms(): Promise<Firm[]> {
   if (!_cache || Date.now() - _cache.at > 60_000) {
     const groups = new Map<string, DirFirm[]>();

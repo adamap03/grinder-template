@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import { claudeObject, claudeResearch, fetchPage } from './claude.server';
 import { courseKey, directoryFirms, placeOf, slug, type DirFirm } from './directory.server';
-import { RESEARCH_SOURCE } from './firms.server';
+import { forgetFirms, RESEARCH_SOURCE } from './firms.server';
 import { countriesOf, countryName, isCountry, partsOf, placeLabel } from './places.ts';
 import { EDU_TYPES, SUBJECT_LIST } from './sectors';
 import { supabaseAdmin, userClient } from '@/integrations/supabase/client.server';
@@ -215,12 +215,14 @@ ${await profileText(uid)}`);
         c.error = (e as Error).message.slice(0, 200);
         run.errors.push(`${c.name}: ${c.error}`);
       }
+      forgetFirms();
       busy.delete(c.code); run.done++; step();
       await keep('running');
     }
   };
   await Promise.all([worker(), worker()]);
   overview.usd += await addRanks(run, input.subject).catch((e: Error) => { run.errors.push(`QS rankings: ${e.message}`); return 0; });
+  forgetFirms();
   overview.usd = Math.round(overview.usd * 100) / 100;
   await keep('done');
 }

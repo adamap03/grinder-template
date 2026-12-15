@@ -6,7 +6,8 @@ import type { Json } from '@/integrations/supabase/types';
 import { blankEntry, blankResume, normalizeResume, uid, validateSaved, type Resume, type Format } from '@/lib/resume-model';
 import { extractResume } from '@/lib/resume-parse';
 import { autoFitFormat } from '@/lib/resume-fit';
-import { structureResume, improveResume } from '@/lib/resume.functions';
+import { copyName } from '@/lib/copy-name.ts';
+import { pastResumeParts, structureResume, improveResume } from '@/lib/resume.functions';
 import { reserveResumeUpload } from '@/lib/allowances.functions';
 import { exportPDF, exportDOCX } from '@/lib/resume-layout';
 import { useKeys } from '@/lib/keys';
@@ -29,7 +30,7 @@ const secondary='inline-flex items-center justify-center gap-2 rounded-md border
 
 /** aside: shown beside the current resume in the list view (the Resume page puts Resume history there), below the editor
  *  otherwise. In the list view it gets onSelect/selectedId, so picking an uploaded CV there shows it on the left. */
-export type AsidePick = { onSelect?: (d: { id: string; name: string }) => void; selectedId?: string | undefined };
+export type AsidePick = { onSelect?: (d: { id: string; name: string }) => void; onUse?: (d: { id: string; name: string }) => void; selectedId?: string | undefined };
 export function ResumeWorkspace({ jobURL='', target='', aside }: { jobURL?: string; target?: string; aside?: (pick: AsidePick) => React.ReactNode }) {
   const view = useServerFn(viewDocument);
   // An uploaded CV from Resume history shown on the left instead of the current resume (null = the current resume).
@@ -60,7 +61,7 @@ export function ResumeWorkspace({ jobURL='', target='', aside }: { jobURL?: stri
   const [dragging,setDragging]=useState(false);
   const input=useRef<HTMLInputElement>(null);
   const revision=useRef(0);
-  const keys=useKeys(); const parse=useServerFn(structureResume);
+  const keys=useKeys(); const parse=useServerFn(structureResume); const pastParts=useServerFn(pastResumeParts);
   const reserveUpload=useServerFn(reserveResumeUpload);
 
   useEffect(()=>{
@@ -98,12 +99,25 @@ export function ResumeWorkspace({ jobURL='', target='', aside }: { jobURL?: stri
 
   function change(next:Resume){if(resume)setPast(old=>[...old.slice(-49),resume]);setFuture([]);setResume(next);}
   function open(row:Row){const data=validateSaved(row.data);if(!data){setError('This saved resume could not be read.');return;}setActive(row);setResume(data);setTitle(row.title);setExtracted(row.extracted_text);setPast([]);setFuture([]);setSelected('');setError('');}
-  async function create(data:Resume,original_path:string|null=null,text=''){
+  async function create(data:Resume,original_path:string|null=null,text='',copy=''){
     if(!session)throw new Error('Sign in to save your resume.');
-    const {data:row,error}=await supabase.from('resumes').insert({user_id:session.user.id,title:original_path?original_path.split('/').pop()?.slice(37).replace(/\.(pdf|docx)$/i,'')||'My resume':'My resume',data:data as unknown as Json,original_path,extracted_text:text}).select().single();
+    const {data:row,error}=await supabase.from('resumes').insert({user_id:session.user.id,title:copy||(original_path?original_path.split('/').pop()?.slice(37).replace(/\.(pdf|docx)$/i,'')||'My resume':'My resume'),data:data as unknown as Json,original_path,extracted_text:text}).select().single();
     if(error||!row)throw new Error('The resume could not be saved. Please retry.');
     setRows(old=>[row,...old]);open(row);
-    await supabase.from('resume_versions').insert({resume_id:row.id,user_id:session.user.id,data:data as unknown as Json,label:original_path?'Original import':'Initial resume'});
+    await supabase.from('resume_versions').insert({resume_id:row.id,user_id:session.user.id,data:data as unknown as Json,label:copy?'Copied':original_path?'Original import':'Initial resume'});
+  }
+  /** Saves a copy under its own name and opens it; the one it came from stays as it is. */
+  async function duplicate(data:Resume,name:string,text:string){
+    setError('');setBusy('Duplicating resume');
+    try{await create(data,null,text,copyName(name,rows.map(r=>r.title)));setViewing(null);}catch(e){setError((e as Error).message);}finally{setBusy('');}
+  }
+  async function duplicateUpload(d:{id:string;name:string}){
+    if(busy)return;
+    setError('');setBusy('Making an editable copy (about a minute)');
+    const r=await pastParts({data:{id:d.id}}).catch((e:Error)=>({ok:false as const,error:e.message}));
+    setBusy('');
+    if(!r.ok){setError(r.error);return;}
+    await duplicate(autoFitFormat(normalizeResume(r.content),2,1),d.name.replace(/\.(pdf|docx?|odt|txt)$/i,''),r.text);
   }
   async function upload(file:File){
     if(!session)return;
@@ -146,12 +160,12 @@ export function ResumeWorkspace({ jobURL='', target='', aside }: { jobURL?: stri
       <div className="grid items-start gap-6 lg:grid-cols-2"><div className="min-w-0">
       <div className="flex items-center justify-between border-b py-5"><h2 className="text-lg font-semibold">Your current resume</h2><Button className="flex items-center gap-2 text-sm" disabled={!!busy} onClick={()=>{setBusy('Creating resume');create(blankResume()).catch(e=>setError(e.message)).finally(()=>setBusy(''));}}>+ Create from scratch</Button></div>
       {viewing?<div className="space-y-3 py-5">
-        <div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><p className="truncate font-medium">{viewing.name}</p><p className="text-xs text-muted-foreground">Past CV (uploaded file)</p></div><Button onClick={()=>setViewing(null)} className={secondary}><ArrowLeft className="h-4 w-4"/>Current resume</Button></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><p className="truncate font-medium">{viewing.name}</p><p className="text-xs text-muted-foreground">Past CV (uploaded file)</p></div><div className="flex gap-2"><Button onClick={()=>setViewing(null)} className={secondary}><ArrowLeft className="h-4 w-4"/>Current resume</Button><Button disabled={!!busy} onClick={()=>void duplicateUpload(viewing)} className={primary}><Copy className="h-4 w-4"/>Duplicate to edit</Button></div></div>
         <div className="h-[78vh] overflow-hidden rounded-lg border bg-glass-strong"><DocumentViewer doc={viewing}/></div>
-      </div>:loadingRows?<p className="py-8 text-sm text-muted-foreground">Loading resumes…</p>:rows.length===0?<p className="py-8 text-sm text-muted-foreground">No resumes yet.</p>:<CurrentResume rows={rows} open={open} select={setSelected}/>}
-      </div>{aside&&<div className="min-w-0 lg:pt-5">{aside({onSelect:d=>void showUpload(d),selectedId:viewing?.id})}</div>}</div>
+      </div>:loadingRows?<p className="py-8 text-sm text-muted-foreground">Loading resumes…</p>:rows.length===0?<p className="py-8 text-sm text-muted-foreground">No resumes yet.</p>:<CurrentResume rows={rows} open={open} select={setSelected} busy={!!busy} duplicate={row=>{const data=validateSaved(row.data);if(data)void duplicate(data,row.title,row.extracted_text);else setError('This saved resume could not be read.');}}/>}
+      </div>{aside&&<div className="min-w-0 lg:pt-5">{aside({onSelect:d=>void showUpload(d),onUse:d=>void duplicateUpload(d),selectedId:viewing?.id})}</div>}</div>
     </>:<>
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 pt-3"><div className="flex min-w-0 items-center gap-3"><Icon label="Back to resumes" disabled={saveStatus==='Saving…'||saveStatus==='Unsaved changes'} onClick={()=>{setResume(null);setActive(null);}}><ArrowLeft/></Icon><div><input aria-label="Resume title" value={title} onChange={e=>setTitle(e.target.value)} className="max-w-52 bg-transparent font-semibold outline-none"/><p role="status" className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Check className="h-3 w-3"/>{saveStatus}</p></div></div><div className="flex flex-wrap items-center gap-2"><Icon label="Undo" disabled={!past.length} onClick={()=>{const previous=past[past.length-1];if(!previous)return;setFuture(f=>[resume,...f]);setPast(p=>p.slice(0,-1));setResume(previous);}}><Undo2/></Icon><Icon label="Redo" disabled={!future.length} onClick={()=>{const next=future[0];if(!next)return;setPast(p=>[...p,resume]);setFuture(f=>f.slice(1));setResume(next);}}><Redo2/></Icon><Icon label="Version history" onClick={history}><History/></Icon><Button className={secondary} onClick={snapshot} disabled={!!busy}>Save version</Button><Button className={secondary} onClick={()=>{setAssistantTarget(null);setModal('ai');}}><Sparkles className="h-4 w-4 text-amber-500"/>AI assistance</Button><Button className={secondary} onClick={()=>setModal('ats')}><Gauge className="h-4 w-4"/>ATS check</Button><Button className={primary} disabled={!!busy} onClick={()=>download('pdf')}><Download className="h-4 w-4"/>PDF</Button><Button className={secondary} disabled={!!busy} onClick={()=>download('docx')}>DOCX</Button></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 pt-3"><div className="flex min-w-0 items-center gap-3"><Icon label="Back to resumes" disabled={saveStatus==='Saving…'||saveStatus==='Unsaved changes'} onClick={()=>{setResume(null);setActive(null);}}><ArrowLeft/></Icon><div><input aria-label="Resume title" value={title} onChange={e=>setTitle(e.target.value)} className="max-w-52 bg-transparent font-semibold outline-none"/><p role="status" className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Check className="h-3 w-3"/>{saveStatus}</p></div></div><div className="flex flex-wrap items-center gap-2"><Icon label="Undo" disabled={!past.length} onClick={()=>{const previous=past[past.length-1];if(!previous)return;setFuture(f=>[resume,...f]);setPast(p=>p.slice(0,-1));setResume(previous);}}><Undo2/></Icon><Icon label="Redo" disabled={!future.length} onClick={()=>{const next=future[0];if(!next)return;setPast(p=>[...p,resume]);setFuture(f=>f.slice(1));setResume(next);}}><Redo2/></Icon><Icon label="Version history" onClick={history}><History/></Icon><Button className={secondary} onClick={snapshot} disabled={!!busy}>Save version</Button><Button className={secondary} title="Make a copy to change; this one stays as it is" disabled={!!busy||/^(Unsaved|Saving|Save failed)/.test(saveStatus)} onClick={()=>void duplicate(resume,title,extracted)}><Copy className="h-4 w-4"/>Duplicate</Button><Button className={secondary} onClick={()=>{setAssistantTarget(null);setModal('ai');}}><Sparkles className="h-4 w-4 text-amber-500"/>AI assistance</Button><Button className={secondary} onClick={()=>setModal('ats')}><Gauge className="h-4 w-4"/>ATS check</Button><Button className={primary} disabled={!!busy} onClick={()=>download('pdf')}><Download className="h-4 w-4"/>PDF</Button><Button className={secondary} disabled={!!busy} onClick={()=>download('docx')}>DOCX</Button></div></div>
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-3 border-y py-3 text-xs">
         <Selector label="Page size" value={resume.format.pageSize} options={['A4','Letter']} onChange={v=>change({...resume,format:{...resume.format,pageSize:v as Format['pageSize']}})}/>
         <label className="flex items-center gap-2">Size<input aria-label="Font size" type="number" min={8} max={14} value={resume.format.fontSize} onChange={e=>change({...resume,format:{...resume.format,fontSize:Math.max(8,Math.min(14,Number(e.target.value)))}})} className="w-12 rounded border bg-glass-strong p-1"/></label>
@@ -196,11 +210,11 @@ export function ResumeWorkspace({ jobURL='', target='', aside }: { jobURL?: stri
   </>;
 }
 /** The latest resume shown as it prints (click a line, or Edit, to open the editor there); other resumes listed below. */
-function CurrentResume({rows,open,select}:{rows:Row[];open:(row:Row)=>void;select:(id:string)=>void}){
+function CurrentResume({rows,open,select,duplicate,busy}:{rows:Row[];open:(row:Row)=>void;select:(id:string)=>void;duplicate:(row:Row)=>void;busy:boolean}){
   const [latest,...others]=rows as [Row,...Row[]];
   const data=validateSaved(latest.data);
   return <div className="space-y-3 py-5">
-    <div className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="truncate font-medium">{latest.title}</p><p className="text-xs text-muted-foreground">Edited {new Date(latest.updated_at).toLocaleDateString()}</p></div><Button onClick={()=>open(latest)} className={primary}><FileText className="h-4 w-4"/>Edit</Button></div>
+    <div className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="truncate font-medium">{latest.title}</p><p className="text-xs text-muted-foreground">Edited {new Date(latest.updated_at).toLocaleDateString()}</p></div><div className="flex shrink-0 gap-2"><Button disabled={busy} onClick={()=>duplicate(latest)} className={secondary}><Copy className="h-4 w-4"/>Duplicate</Button><Button onClick={()=>open(latest)} className={primary}><FileText className="h-4 w-4"/>Edit</Button></div></div>
     {data?<div className="h-[78vh] overflow-hidden rounded-lg border bg-glass-strong"><ResumePreview fit resume={data} select={id=>{open(latest);select(id);}}/></div>:<p className="text-sm text-muted-foreground">This resume could not be shown. Open it to check it.</p>}
     {others.length>0&&<div><p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">Other resumes</p><div className="grid gap-2 sm:grid-cols-2">{others.map(row=><Button key={row.id} onClick={()=>open(row)} className="flex items-center gap-3 rounded-lg glass p-3 text-left"><FileText className="h-6 w-6 shrink-0 text-muted-foreground"/><div className="min-w-0"><div className="truncate text-sm font-medium">{row.title}</div><div className="text-xs text-muted-foreground">Edited {new Date(row.updated_at).toLocaleDateString()}</div></div></Button>)}</div></div>}
   </div>;

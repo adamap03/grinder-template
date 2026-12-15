@@ -18,6 +18,7 @@ export function StudyResearch({ types, place, onPlace, onFound }: { types: { key
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ subject: '', types: [] as string[], maxRank: '', maxFee: '', citizenship: '', notes: '' });
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
 
@@ -46,6 +47,7 @@ export function StudyResearch({ types, place, onPlace, onFound }: { types: { key
   }, [done, !!status]);
   useEffect(() => {
     if (!running) return;
+    setOpen(true); // and it stays open when the results are in
     const t = setInterval(() => void ask(), 5000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -62,7 +64,7 @@ export function StudyResearch({ types, place, onPlace, onFound }: { types: { key
   const input = 'w-full rounded-md border bg-background/70 px-2 py-1.5 text-sm';
   const lab = 'grid gap-1 text-xs text-muted-foreground';
   return (
-    <details className="mt-2 rounded-lg glass px-3 py-2 text-sm" open={running || undefined}>
+    <details className="mt-2 rounded-lg glass px-3 py-2 text-sm" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer font-medium">Research courses with AI{running ? ' · working' : ''}</summary>
       <form onSubmit={submit} className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className={`${lab} sm:col-span-2`}>What to study

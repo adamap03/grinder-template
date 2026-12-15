@@ -5,6 +5,10 @@
 #   -DryRun     show what would change; nothing is saved
 #   -Install    switch on: creates the key, and a Windows task that runs this every 3 hours while you are signed in
 #   -Uninstall  switch off: removes the task
+# Every mailbox in Outlook is read (inbox, its folders, junk). To add one: Outlook > File > Add Account; its past year is
+# read on every run for the first 3 days, because Outlook downloads old emails bit by bit. The mailboxes and the day each
+# was first read are in %LOCALAPPDATA%\Grinder\outlook-mailboxes.txt.
+#
 #   -Days N     look back N days instead of since the last read (first read: 365 days)
 #   -Apps       other copies of Grinder to hand the same emails to, as "folder|port" (default: this copy)
 [CmdletBinding()]
@@ -61,6 +65,11 @@ foreach ($t in $targets) {
 if (-not $ready.Count) { exit 1 }
 $from = ($ready | Sort-Object Since | Select-Object -First 1).Since
 
+$seenFile = Join-Path $env:LOCALAPPDATA 'Grinder\outlook-mailboxes.txt'
+$seen = @{} # mailbox -> day it was first read
+if (Test-Path -LiteralPath $seenFile) { foreach ($l in Get-Content -LiteralPath $seenFile -Encoding UTF8) { $n, $d = $l -split '\|'; if ($n) { $seen[$n] = $(if ($d) { $d } else { '2000-01-01' }) } } }
+$settled = (Get-Date).AddDays(-3).ToString('yyyy-MM-dd')
+
 # ---- read Outlook ----
 $wasOpen = [bool](Get-Process OUTLOOK -ErrorAction SilentlyContinue)
 $outlook = New-Object -ComObject Outlook.Application
@@ -69,9 +78,7 @@ try {
   $ns.Logon($null, $null, $false, $false) # the default profile, no window
   if (-not $wasOpen) { try { $ns.SendAndReceive($false) } catch { }; Start-Sleep -Seconds 60 } # let new emails arrive
   $mails = New-Object Collections.Generic.List[object]
-  $utc = $from.ToUniversalTime().ToString('yyyy-MM-dd HH:mm')
-  $filter = "@SQL=""urn:schemas:httpmail:datereceived"" >= '$utc'"
-  function Read-Folder($folder) {
+  function Read-Folder($folder, [string]$filter, [bool]$new) {
     foreach ($m in $folder.Items.Restrict($filter)) {
       if ($m.Class -ne 43) { continue } # emails only
       try {
@@ -80,26 +87,33 @@ try {
         $subject = [string]$m.Subject; if ($subject.Length -gt 900) { $subject = $subject.Substring(0, 900) }
         $name = [string]$m.SenderName; if ($name.Length -gt 290) { $name = $name.Substring(0, 290) }
         $addr = [string]$m.SenderEmailAddress; if ($addr.Length -gt 300) { $addr = $addr.Substring(0, 300) }
-        $mails.Add([pscustomobject]@{ id = $(if ($id) { $id } else { $m.EntryID }); from = $name; address = $addr; subject = $subject; body = $body; received = $m.ReceivedTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ') })
+        $mails.Add([pscustomobject]@{ id = $(if ($id) { $id } else { $m.EntryID }); from = $name; address = $addr; subject = $subject; body = $body; received = $m.ReceivedTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'); new = $new })
       } catch { } # an email Outlook cannot open is skipped
     }
-    foreach ($f in $folder.Folders) { Read-Folder $f }
+    foreach ($f in $folder.Folders) { Read-Folder $f $filter $new }
   }
   foreach ($store in $ns.Stores) {
-    foreach ($kind in 6, 23) { try { Read-Folder $store.GetDefaultFolder($kind) } catch { } } # inbox (with its folders) and junk
+    $new = -not $seen[$store.DisplayName] -or $seen[$store.DisplayName] -gt $settled
+    $start = if ($new -and -not $Days) { (Get-Date).AddDays(-365) } else { $from }
+    $filter = "@SQL=""urn:schemas:httpmail:datereceived"" >= '$($start.ToUniversalTime().ToString('yyyy-MM-dd HH:mm'))'"
+    $before = $mails.Count; $opened = $false
+    foreach ($kind in 6, 23) { try { $box = $store.GetDefaultFolder($kind); if ($kind -eq 6) { $opened = $true }; Read-Folder $box $filter $new } catch { } } # inbox (with its folders) and junk
+    if (-not $opened) { continue } # e.g. iCloud, which only holds calendars and contacts here
+    # The 3 days start once the first emails have arrived.
+    if ($mails.Count -gt $before -and -not $seen[$store.DisplayName]) { $seen[$store.DisplayName] = (Get-Date).ToString('yyyy-MM-dd') }
+    Write-Host "$($store.DisplayName): $($mails.Count - $before) emails since $($start.ToString('d MMM yyyy'))$(if ($new) { ' (new mailbox: reading its past year)' })"
   }
 } finally {
   if (-not $wasOpen) { $outlook.Quit() }
   [void][Runtime.InteropServices.Marshal]::ReleaseComObject($outlook)
 }
-Write-Host "$($mails.Count) emails since $($from.ToString('d MMM yyyy')) read from Outlook."
 
 # ---- hand them over, 50 at a time ----
 foreach ($r in $ready) {
-  $mine = @($mails | Where-Object { [datetime]::Parse($_.received).ToUniversalTime() -ge $r.Since.ToUniversalTime() } | Sort-Object received)
+  $mine = @($mails | Where-Object { $_.new -or [datetime]::Parse($_.received).ToUniversalTime() -ge $r.Since.ToUniversalTime() } | Sort-Object received)
   $found = @(); $late = 0
   for ($i = 0; $i -eq 0 -or $i -lt $mine.Count; $i += 50) {
-    $batch = @($mine | Select-Object -Skip $i -First 50)
+    $batch = @($mine | Select-Object -Skip $i -First 50 -Property id, from, address, subject, body, received)
     $json = ConvertTo-Json -Depth 5 -Compress @{ mails = $batch; dry = [bool]$DryRun; done = ($i + 50 -ge $mine.Count) }
     $res = Invoke-RestMethod -Method Post -Uri $r.App.Url -Headers @{ Authorization = "Bearer $($r.App.Key)" } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 900
     $found += @($res.results); $late += $res.unanswered
@@ -107,4 +121,8 @@ foreach ($r in $ready) {
   $sure = @($found | Where-Object { $_.state -eq 'applied' }); $ask = @($found | Where-Object { $_.state -eq 'review' })
   Write-Host "$($r.App.Name): $($mine.Count) emails checked, $($sure.Count) clear, $($ask.Count) to check by hand, $late now unanswered$(if ($DryRun) { ' (trial run: nothing saved)' })"
   if ($DryRun) { $found | ForEach-Object { '  {0,-8} {1,-9} {2} | {3} | {4} | {5} -> {6}' -f $_.state, $_.kind, ([string]$_.received).Substring(0, 10), "$($_.company) ($($_.position))", $_.sender, $_.subject, $(if ($_.after) { ($_.after | ConvertTo-Json -Compress) } else { '-' }) } }
+}
+if (-not $DryRun -and $seen.Count) {
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $seenFile) | Out-Null
+  [IO.File]::WriteAllLines($seenFile, [string[]]@($seen.Keys | Sort-Object | ForEach-Object { "$_|$($seen[$_])" }))
 }

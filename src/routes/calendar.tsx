@@ -105,7 +105,7 @@ function CalendarPage() {
         <details className="group rounded-lg glass p-5">
           <summary className="flex cursor-pointer list-none items-center gap-2 text-lg font-semibold"><ChevronRight className="h-4 w-4 transition group-open:rotate-90" />{tx("Recruiter correspondence ")}<span className="text-sm font-normal text-muted-foreground">({recruiters.length})</span></summary>
           <div className="mt-2 flex justify-end"><Button onClick={() => add<Recruiter>('recruiters', setRecruiters, { name: tx("New recruiter") }, false)} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs"><Plus className="h-3.5 w-3.5" />Add</Button></div>
-          <p className="mt-1 text-xs text-muted-foreground">{tx("Recruiters, the areas they cover and what they have offered. Email sync from Outlook is not connected yet, so add them here.")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{tx("Recruiters, the areas they cover and what they have offered. Add them here: emails from Outlook only update the Application Tracker.")}</p>
           <ul className="mt-3 space-y-3">
             {recruiters.map((r) => (
               <li key={r.id} className="rounded-md border border-border/60 p-3">

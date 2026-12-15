@@ -58,7 +58,7 @@ export const EDU_TEXT: Record<string, string> = {
   "Mentors, people to reach out to and learn from, and careers to follow.": "Supervisors, tutors, referees and people to learn from.",
   "Recruiter correspondence ": "Admissions and supervisor correspondence ",
   "New recruiter": "New contact",
-  "Recruiters, the areas they cover and what they have offered. Email sync from Outlook is not connected yet, so add them here.": "Admissions teams and possible supervisors, and what they have said. Email sync from Outlook is not connected yet, so add them here.",
+  "Recruiters, the areas they cover and what they have offered. Add them here: emails from Outlook only update the Application Tracker.": "Admissions teams and possible supervisors, and what they have said. Add them here: emails from Outlook only update the Application Tracker.",
   "Opportunities they have put forward…": "What they have said: advice, offers, funding…",
   "No recruiters yet.": "No correspondence yet.",
   "Fit quiz, repeatable application answers and common interview questions.": "Fit quiz, reusable application answers, interview questions and personal statements.",

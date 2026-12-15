@@ -73,6 +73,8 @@ powershell -ExecutionPolicy Bypass -File scripts\outlook-sync.ps1 -Install   # s
 powershell -ExecutionPolicy Bypass -File scripts\outlook-sync.ps1 -Uninstall # switch off
 ```
 
+Every mailbox in classic Outlook is read. To add another one, use File > Add Account in Outlook; its past year is read too. Keep Outlook open for a while the first time so it can download the old emails.
+
 Emails are read on your computer and judged by fixed rules (`src/lib/mail-rules.ts`), not by Claude. Only the subject,
 sender and date of emails about an application are saved, in your Notion.
 

@@ -59,7 +59,7 @@ function DiscoverPage() {
   const [info, setInfo] = useState<Record<string, Lookup | 'loading' | string>>({});
   const [rating, setRating] = useState<{ done: number; total: number } | null>(null);
   const [openOffices, setOpenOffices] = useState<string | null>(null);
-  // tx("Refresh ticked sectors"): read again the sources of the ticked sectors, then reload the list.
+  // "Refresh ticked sectors": read again the sources of the ticked sectors, then reload the list.
   const crawl = useServerFn(crawlDirectories);
   const [refresh, setRefresh] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -242,7 +242,7 @@ function DiscoverPage() {
                     </div>
                   ))}
                   {uid && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                    <Button type="button" onClick={() => void refreshSectors()} disabled={refreshing || !settings.sectors.length} className="flex items-center gap-1 rounded-md border px-2 py-1 disabled:opacity-60">{refreshing ? <Loader2 className="h-3 w-3 animate-spin" /> : null}Refresh ticked sectors</Button>
+                    <Button type="button" onClick={() => void refreshSectors()} disabled={refreshing || !settings.sectors.length} className="flex items-center gap-1 rounded-md border px-2 py-1 disabled:opacity-60">{refreshing ? <Loader2 className="h-3 w-3 animate-spin" /> : null}{tx("Refresh ticked sectors")}</Button>
                     <span aria-live="polite" className="text-muted-foreground">{refresh || (settings.sectors.length ? '' : tx("Tick a sector first."))}</span>
                   </div>}</div>
                 </div>
@@ -291,7 +291,7 @@ function DiscoverPage() {
                         <a href={f.listing_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs">{tx("Directory listing")}<ExternalLink className="h-3 w-3" /></a>
                         {uid && (() => { const on = !!savedRowOf(f); return <Button onClick={() => toggleSave(f)} aria-pressed={on} title={on ? 'Already on your Shortlist (click to remove)' : 'Add to your Shortlist'} className={`flex items-center gap-1 rounded-md px-3 py-1.5 text-xs ${on ? 'bg-primary text-primary-foreground' : 'border'}`}><Star className={`h-3.5 w-3.5 ${on ? 'fill-current' : ''}`} />{on ? 'Shortlisted' : 'Shortlist'}</Button>; })()}
                       </div>
-                      {f.careers_url && <a href={f.careers_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs">Careers page<ExternalLink className="h-3 w-3" /></a>}
+                      {f.careers_url && <a href={f.careers_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs">{tx("Careers page")}<ExternalLink className="h-3 w-3" /></a>}
                       </div>
                     </div>
                     {f.sectors.length > 0 && <p className="mt-2 text-xs text-muted-foreground">{f.sectors.join(' · ')}</p>}

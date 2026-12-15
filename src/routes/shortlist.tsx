@@ -97,7 +97,7 @@ function ShortlistPage() {
               <Search className="h-4 w-4 text-muted-foreground" />
               <input aria-label="Search shortlist" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, place or notes…" className="h-11 flex-1 bg-transparent text-sm outline-none" />
             </div>
-            <select aria-label="Sector" value={sector} onChange={(e) => setSector(e.target.value)} className={ctl}>
+            <select aria-label={tx("Sector")} value={sector} onChange={(e) => setSector(e.target.value)} className={ctl}>
               <option value="">{tx("All sectors")}</option>{SECTORS.map((s) => <option key={s}>{s}</option>)}
             </select>
             <select aria-label="Location" value={place} onChange={(e) => setPlace(e.target.value)} className={ctl}>
@@ -288,7 +288,7 @@ function FirmView({ firm, onClose, onPatch, onRemove }: { firm: Firm; onClose: (
             <label className="block text-xs text-muted-foreground">Website<input defaultValue={firm.website ?? ''} onBlur={(e) => e.target.value !== (firm.website ?? '') && save({ website: e.target.value || null })} className={`${field} mt-1`} /></label>
             <label className="block text-xs text-muted-foreground">Location<input defaultValue={firm.town} onBlur={(e) => e.target.value !== firm.town && save({ town: e.target.value })} className={`${field} mt-1`} /></label>
             <fieldset className="text-xs text-muted-foreground">
-              <legend>Sectors</legend>
+              <legend>{tx("Sectors")}</legend>
               <div className="mt-1 grid gap-1">
                 {SECTORS.map((s) => <label key={s} className="flex items-center gap-2 text-sm text-foreground"><input type="checkbox" checked={tags.includes(s)} onChange={() => save({ tags: (tags.includes(s) ? tags.filter((x) => x !== s) : [...tags, s]).join(', ') })} />{s}</label>)}
               </div>

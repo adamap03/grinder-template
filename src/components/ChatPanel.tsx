@@ -101,11 +101,11 @@ export function ChatPanel({
   function pickCompany(name: string, domain: string) {
     setInput((v) => v.replace(/@([\w .-]{0,30})$/, `@${name} `));
     setCompany({ name, domain }); setDeep(true); setTarget(name); setRoles([]); setPicked([]); setCareerSite(`https://${domain}`);
-    setRolesState("Paste up to 3 job links you're interested in.");
+    setRolesState(tx("Paste up to 3 job links you're interested in."));
   }
   function addLink() {
     const u = linkDraft.trim();
-    if (!/^https?:\/\/\S+$/.test(u)) return setRolesState("Enter a full job link starting with https://");
+    if (!/^https?:\/\/\S+$/.test(u)) return setRolesState(tx("Enter a full job link starting with https://"));
     if (picked.length >= 3 || picked.some((p) => p.url === u)) return;
     let title = u; try { const x = new URL(u); title = `${x.hostname}${x.pathname}`.slice(0, 60); } catch { /* keep */ }
     setPicked((p) => [...p, { title, url: u, source: "Your link" } as Role]); setLinkDraft(""); setRolesState("");
@@ -185,7 +185,7 @@ export function ChatPanel({
     try {
       let ctx = (context || "").slice(0, 24000);
       if (o?.prepare) {
-        setStatus("Reading the job posting…");
+        setStatus(tx("Reading the job posting…"));
         const extra = await o.prepare();
         if (extra) ctx = `${extra}\n\n${ctx}`.slice(0, 34000);
         setStatus("");
@@ -193,7 +193,7 @@ export function ChatPanel({
       if (useDeep) {
         const { data: s } = await supabase.auth.getSession();
         if (!s.session && !keys.tavily) throw new Error("Sign in to use deep research for free.");
-        setStatus(tgt.trim() ? "Researching the role and company…" : "Reading your resume…");
+        setStatus(tgt.trim() ? tx("Researching the role and company…") : "Reading your resume…");
         if (s.session) supabase.from("search_history").insert({ user_id: s.session.user.id, kind: "deep_chat", query: text.slice(0, 2000), company: company?.name || tgt.slice(0, 120), urls: roleUrls }).then(() => {});
         // Reuse research for follow-up questions about the same resume and job.
         const cacheKey = JSON.stringify([useResume, tgt.trim(), roleUrls]);
@@ -394,7 +394,7 @@ export function ChatPanel({
           type="button"
           aria-label="Deep research"
           aria-pressed={deep}
-          title="Deep research: use your resume and live role research"
+          title={tx("Deep research: use your resume and live role research")}
           onClick={() => setDeep((v) => !v)}
           className={`grid h-9 w-9 place-items-center rounded-full ${deep ? "bg-primary text-primary-foreground shadow-[0_0_12px_var(--primary)]" : "text-muted-foreground hover:bg-accent"}`}
         >

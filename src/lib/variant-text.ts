@@ -109,4 +109,12 @@ export const EDU_TEXT: Record<string, string> = {
   "That cover letter could not be opened.": "That statement could not be opened.",
   "Uploaded, but it could not be opened. Choose it under Past cover letters.": "Uploaded, but it could not be opened. Choose it under Past statements.",
   "/ Careers & Resume Workspace": "/ Courses, funding & CV workspace",
+  "Careers page": "How to apply",
+  "Sector": "Type",
+  "Sectors": "Types",
+  "Paste up to 3 job links you're interested in.": "Paste up to 3 course or funding links you're interested in.",
+  "Enter a full job link starting with https://": "Enter a full link starting with https://",
+  "Reading the job posting…": "Reading the page…",
+  "Researching the role and company…": "Researching the course and university…",
+  "Deep research: use your resume and live role research": "Deep research: use your CV and live research on the course",
 };

@@ -1,3 +1,4 @@
+import { isEdu } from '@/lib/variant.ts';
 // Simplified, clickable map of the UK's broad areas (deliberately blobby, not administrative boundaries).
 // Shapes are rough lng/lat outlines projected to SVG; region keys match REGIONS in src/lib/firms.server.ts.
 const SHAPES: Record<string, [number, number][][]> = {
@@ -29,7 +30,7 @@ export function RegionMap({ regions, counts, selected, onSelect }: { regions: { 
         const on = selected === r.key;
         const [lx, ly] = xy(LABEL_AT[r.key] ?? [0, 0]);
         return (
-          <g key={r.key} role="button" tabIndex={0} aria-pressed={on} aria-label={`${r.label}: ${counts[r.key] ?? 0} firms`}
+          <g key={r.key} role="button" tabIndex={0} aria-pressed={on} aria-label={`${r.label}: ${counts[r.key] ?? 0} ${isEdu ? 'listed' : 'firms'}`}
             onClick={() => onSelect(on ? '' : r.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(on ? '' : r.key); } }}
             className="group cursor-pointer outline-none">
             {(SHAPES[r.key] ?? []).map((poly, i) => (
@@ -37,7 +38,7 @@ export function RegionMap({ regions, counts, selected, onSelect }: { regions: { 
                 className={`stroke-background transition ${on ? 'fill-primary' : 'fill-primary/25 group-hover:fill-primary/45 group-focus-visible:fill-primary/45'}`} strokeWidth={2} strokeLinejoin="round" />
             ))}
             <text x={lx} y={ly} textAnchor="middle" className={`pointer-events-none text-[11px] font-medium ${on ? 'fill-primary-foreground' : 'fill-foreground'}`}>{r.label}</text>
-            <text x={lx} y={Number(ly) + 13} textAnchor="middle" className={`pointer-events-none text-[10px] ${on ? 'fill-primary-foreground' : 'fill-muted-foreground'}`}>{(counts[r.key] ?? 0).toLocaleString()} firms</text>
+            <text x={lx} y={Number(ly) + 13} textAnchor="middle" className={`pointer-events-none text-[10px] ${on ? 'fill-primary-foreground' : 'fill-muted-foreground'}`}>{(counts[r.key] ?? 0).toLocaleString()} {isEdu ? 'listed' : 'firms'}</text>
           </g>
         );
       })}

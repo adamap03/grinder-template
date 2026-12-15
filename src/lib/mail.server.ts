@@ -7,7 +7,7 @@ import { isEdu } from './variant.ts';
 
 export type MailEntry = {
   id: string; subject: string; sender: string; received: string; kind: Kind; state: 'applied' | 'review' | 'undone' | 'dismissed';
-  application_id: string; company: string; position: string; before: Partial<AppRow> | null; after: Partial<AppRow> | null;
+  application_id: string; company: string; position: string; before: Partial<AppRow> | null; after: Partial<AppRow> | null; created_at?: string; // created_at = when Grinder acted on it
 };
 
 const dbOf = async (uid: string) => (await import('@/integrations/supabase/client.server')).userClient(uid);
@@ -72,7 +72,7 @@ export async function overview(uid: string) {
   const { mailKey } = await import('./mail-key.server');
   return {
     checked_at: await lastSync(uid), connected: !!mailKey() && (await ownerId()) === uid,
-    review: all.filter((e) => e.state === 'review'), recent: all.filter((e) => e.state === 'applied' && e.received >= since),
+    review: all.filter((e) => e.state === 'review'), recent: all.filter((e) => e.state === 'applied' && (e.created_at ?? e.received) >= since),
   };
 }
 

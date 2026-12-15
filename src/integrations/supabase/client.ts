@@ -1,28 +1,34 @@
 // Browser client with the supabase-js surface this app uses (from/rpc/storage/auth). Data lives in Notion and every
 // call goes through POST /api/db (src/routes/api/db.ts), which applies the per-user access rules.
 import { fromTable, type DbResult, type Query, type Session, type User } from './query';
+import { askPartner, SESSION_KEY as KEY, SIGNED_OUT_KEY } from '@/lib/session-bridge';
 
 export type { Session, User } from './query';
 
-const KEY = 'grinder.session.v1';
 type Listener = (event: string, session: Session | null) => void;
 const listeners = new Set<Listener>();
 
-function stored(): Session | null {
-  if (typeof window === 'undefined') return null;
+function parse(text: string | null): Session | null {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) || 'null') as Session | null;
-    return s && s.expires_at * 1000 > Date.now() ? s : null;
+    const s = JSON.parse(text || 'null') as Session | null;
+    return s && s.access_token && s.expires_at * 1000 > Date.now() ? s : null;
   } catch {
     return null;
   }
 }
-function setSession(s: Session | null, event: string) {
+function stored(): Session | null {
+  if (typeof window === 'undefined') return null;
+  try { return parse(localStorage.getItem(KEY)); } catch { return null; }
+}
+/** tell = also hand this to the other version (signing in or out there too). */
+function setSession(s: Session | null, event: string, tell = false) {
   try {
-    if (s) localStorage.setItem(KEY, JSON.stringify(s));
+    if (s) { localStorage.setItem(KEY, JSON.stringify(s)); localStorage.removeItem(SIGNED_OUT_KEY); }
     else localStorage.removeItem(KEY);
+    if (!s && tell) localStorage.setItem(SIGNED_OUT_KEY, '1');
   } catch { /* storage blocked: the session lasts for this page only */ }
   memory = s;
+  if (tell) void askPartner({ session: s ? JSON.stringify(s) : null });
   for (const l of [...listeners]) l(event, s);
 }
 let memory: Session | null | undefined;
@@ -35,7 +41,17 @@ const current = () => {
   return memory;
 };
 
-async function call(body: Record<string, unknown>): Promise<DbResult> {
+// Not signed in here: use the other version's sign-in if there is one. Asked once per page load.
+let adopted: Promise<void> | undefined;
+const ready = () => (adopted ??= (async () => {
+  if (typeof window === 'undefined' || current()) return;
+  try { if (localStorage.getItem(SIGNED_OUT_KEY)) return; } catch { return; }
+  const s = parse(await askPartner());
+  if (s && !current()) setSession(s, 'SIGNED_IN');
+})());
+
+async function call(body: Record<string, unknown>, again = true): Promise<DbResult> {
+  if (body['op'] !== 'auth') await ready();
   const token = current()?.access_token;
   const res = await fetch('/api/db', {
     method: 'POST',
@@ -43,14 +59,19 @@ async function call(body: Record<string, unknown>): Promise<DbResult> {
     body: JSON.stringify(body),
   });
   const out = (await res.json().catch(() => null)) as DbResult | null;
-  if (res.status === 401 && current()) setSession(null, 'SIGNED_OUT'); // expired or removed account
+  if (res.status === 401 && current()) {
+    // Expired, removed, or the password was changed in the other version, which then has the newer sign-in.
+    const s = again ? parse(await askPartner()) : null;
+    if (s && s.access_token !== token) { setSession(s, 'TOKEN_REFRESHED'); return call(body, false); }
+    setSession(null, 'SIGNED_OUT');
+  }
   return out ?? { data: null, error: { message: `Request failed (${res.status})` } };
 }
 
 async function authCall(action: string, args: Record<string, unknown>, event?: string) {
   const r = await call({ op: 'auth', action, ...args });
   const s = (r.data as { session?: Session } | null)?.session;
-  if (!r.error && s && event) setSession(s, event);
+  if (!r.error && s && event) setSession(s, event, true);
   return r as DbResult<{ session: Session | null; user: User | null }>;
 }
 
@@ -78,17 +99,17 @@ export const supabase = {
     }),
   },
   auth: {
-    getSession: async () => ({ data: { session: current() }, error: null }),
-    getUser: async (_token?: string) => ({ data: { user: current()?.user ?? null }, error: null }),
-    getClaims: async () => ({ data: current() ? { claims: { sub: current()!.user.id } } : null, error: null }),
+    getSession: async () => { await ready(); return { data: { session: current() }, error: null }; },
+    getUser: async (_token?: string) => { await ready(); return { data: { user: current()?.user ?? null }, error: null }; },
+    getClaims: async () => { await ready(); return { data: current() ? { claims: { sub: current()!.user.id } } : null, error: null }; },
     onAuthStateChange(cb: Listener) {
       listeners.add(cb);
-      queueMicrotask(() => cb('INITIAL_SESSION', current()));
+      void ready().then(() => { if (listeners.has(cb)) cb('INITIAL_SESSION', current()); });
       return { data: { subscription: { unsubscribe: () => { listeners.delete(cb); } } } };
     },
     signUp: (c: { email: string; password: string; options?: unknown }) => authCall('signup', { email: c.email, password: c.password }, 'SIGNED_IN'),
     signInWithPassword: (c: { email: string; password: string }) => authCall('signin', { email: c.email, password: c.password }, 'SIGNED_IN'),
-    signOut: async (_opts?: unknown) => { setSession(null, 'SIGNED_OUT'); return { error: null }; },
+    signOut: async (_opts?: unknown) => { setSession(null, 'SIGNED_OUT', true); return { error: null }; },
     updateUser: async (attrs: { password?: string }) => {
       const r = await authCall('password', { password: attrs.password }, 'TOKEN_REFRESHED');
       if (!r.error) for (const l of [...listeners]) l('USER_UPDATED', current());

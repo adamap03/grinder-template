@@ -6,6 +6,7 @@ import { clientKey, hit } from "./lib/rate-limit";
 import { configured, setupResponse } from "./lib/setup.server"; // loads saved settings into process.env first
 import { startWeeklyChecks } from "./lib/job-updates.server";
 import { isEdu } from "./lib/variant.ts";
+import { sessionBridge } from "./lib/session-bridge.ts";
 
 // The education version installs as its own desktop app; the careers one is public/manifest.webmanifest.
 const EDU_MANIFEST = {
@@ -93,6 +94,7 @@ export default {
     }
     try {
       if (isEdu && new URL(request.url).pathname === "/app.webmanifest") return withHeaders(Response.json(EDU_MANIFEST, { headers: { "content-type": "application/manifest+json" } }));
+      if (new URL(request.url).pathname === "/session-bridge") return withHeaders(sessionBridge(request));
       if (configured()) startWeeklyChecks(); // weekly job board reads (Shortlist "Updates"); starts once
       const setup = await setupResponse(request);
       if (setup) return withHeaders(setup);

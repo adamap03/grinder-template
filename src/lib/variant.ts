@@ -6,7 +6,8 @@
 import { EDU_TEXT } from './variant-text.ts';
 
 export type VariantId = 'careers' | 'education';
-type AppConfig = { variant: VariantId; links: Record<VariantId, string> };
+/** shared = both versions use one account, resume, preparation and profile (PARTNER_PAGE_ID, see notion-db.server.ts). */
+type AppConfig = { variant: VariantId; links: Record<VariantId, string>; shared: boolean };
 declare global { interface Window { __GRINDER__?: AppConfig } }
 
 const link = (v: string | undefined) => (/^https?:\/\/[^"'<>\s]+$/.test(v ?? '') ? v! : '');
@@ -15,11 +16,18 @@ export const appConfig: AppConfig = typeof window !== 'undefined' && window.__GR
   ? window.__GRINDER__
   : {
     variant: typeof process !== 'undefined' && process.env?.['APP_VARIANT'] === 'education' ? 'education' : 'careers',
+    shared: typeof process !== 'undefined' && !!process.env?.['PARTNER_PAGE_ID'],
     links: {
       careers: link(typeof process !== 'undefined' ? process.env?.['CAREERS_URL'] : ''),
       education: link(typeof process !== 'undefined' ? process.env?.['EDUCATION_URL'] : ''),
     },
   };
+
+/** The addresses of the other version, as seen from a page opened on this host name (localhost, or this computer's
+ *  address when opened from a phone). Only these may share a sign-in. */
+export const partnerOrigins = (hostname: string): string[] => Object.entries(appConfig.links)
+  .filter(([v, url]) => appConfig.shared && v !== appConfig.variant && url)
+  .map(([, url]) => { const u = new URL(url); if (u.hostname === 'localhost') u.hostname = hostname; return u.origin; });
 
 export const isEdu = appConfig.variant === 'education';
 export const VARIANT_NAMES: Record<VariantId, { path: string; label: string; blurb: string }> = {

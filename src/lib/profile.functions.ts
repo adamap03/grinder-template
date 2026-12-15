@@ -25,7 +25,7 @@ export const generateProfile = createServerFn({ method: 'POST' })
       await allowDemo('research');
       const { userClient, supabaseAdmin } = await import('@/integrations/supabase/client.server');
       const db = userClient(context.userId);
-      const [resumes, versions, apps, quizzes, chats, shortlist, profile, history] = await Promise.all([
+      const [resumes, versions, apps, quizzes, chats, shortlist, profile, history, otherApps, otherList] = await Promise.all([
         db.from('resumes').select('title,data,updated_at').order('updated_at', { ascending: false }).limit(3),
         db.from('resume_versions').select('label,created_at').order('created_at', { ascending: true }),
         db.from('applications').select('Company,Position,Location,date,Status'),
@@ -34,7 +34,11 @@ export const generateProfile = createServerFn({ method: 'POST' })
         db.from('shortlist').select('name,town,summary,notes'),
         db.from('profiles').select('languages').maybeSingle(),
         supabaseAdmin.from('profile_history').select('assessment,created_at').eq('user_id', context.userId).order('created_at', { ascending: false }).limit(4),
+        // The profile is one for both versions, so it is always written from what was done in both.
+        db.from('partner_applications').select('Company,Position,Location,date,Status'),
+        db.from('partner_shortlist').select('name,town,summary,notes'),
       ]);
+      const OTHER = isEdu ? 'JOB' : 'COURSE AND FUNDING';
       // Cover letters and applications drafted in chat: the user's own messages plus the drafts they kept.
       const writing = (chats.data || []).map((c) => ({ kind: c['kind'], company: c['company'], at: c['created_at'], text: short(c['messages'], 2500) }));
       const evidence = [
@@ -42,7 +46,9 @@ export const generateProfile = createServerFn({ method: 'POST' })
         `RESUMES (latest first): ${short(resumes.data, 14000)}`,
         `RESUME VERSION HISTORY: ${short(versions.data, 2000)}`,
         `APPLICATIONS (${apps.data?.length ?? 0}): ${short(apps.data, 20000)}`,
-        `SHORTLISTED FIRMS: ${short(shortlist.data, 3000)}`,
+        `SHORTLISTED${isEdu ? ' COURSES AND FUNDING' : ' FIRMS'}: ${short(shortlist.data, 3000)}`,
+        ...(otherApps.data?.length ? [`${OTHER} APPLICATIONS (${otherApps.data.length}): ${short(otherApps.data, 20000)}`] : []),
+        ...(otherList.data?.length ? [`SHORTLISTED ${OTHER} OPTIONS: ${short(otherList.data, 3000)}`] : []),
         `FIT QUIZ ANSWERS IN THEIR OWN WORDS: ${short(quizzes.data, 6000)}`,
         `COVER LETTERS AND CHATS: ${short(writing, 9000)}`,
         `EARLIER ASSESSMENTS (newest first): ${short(history.data, 8000)}`,

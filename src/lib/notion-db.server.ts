@@ -66,7 +66,7 @@ const TABLES: Record<string, Spec> = {
   profile_history: { title: 'Profile history', cols: { label: 't', id: 't', user_id: 't', assessment: 't', created_at: 't' }, key: ['id'], owner: true },
 };
 const SERVER_ONLY = new Set(['site_links', 'users', 'demo_usage', 'resume_files', 'firm_lookups', 'directory_firms', 'profile_history', 'search_terms']); // never readable or writable from the browser
-const READ_ONLY = new Set(['feature_allowance_usage']);
+const READ_ONLY = new Set(['feature_allowance_usage', 'partner_applications', 'partner_shortlist']);
 
 // ---------- Notion API (paced ~2.9 requests/s, retried on 429/5xx) ----------
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -98,6 +98,14 @@ function notion(path: string, body?: unknown, method = 'POST'): Promise<any> {
   return p;
 }
 
+// Both versions, one person: with PARTNER_PAGE_ID (the other version's Notion page) set in both copies, these tables exist
+// once, on the careers page, and both versions read and write them. Each version keeps its own Discover, Shortlist,
+// applications, emails and calendar. Both copies also need the same AUTH_SECRET.
+const PARTNER = process.env['PARTNER_PAGE_ID'] || '';
+const SHARED = new Set(['users', 'resumes', 'resume_versions', 'resume_files', 'resume_history', 'cover_letters', 'feature_allowance_usage', 'answers', 'interview_questions', 'role_assessments', 'chat_interactions', 'manifests', 'profiles', 'profile_history', 'user_api_keys']);
+const isShared = (t: string) => !!PARTNER && SHARED.has(t);
+const onPartner = (t: string) => t.startsWith('partner_') || (isEdu && isShared(t));
+
 // Education version: what its Notion tables and columns are called (the code uses the same keys in both versions).
 const EDU_TABLES: Record<string, { title: string; names?: Record<string, string> }> = {
   directory_firms: { title: 'Courses and funding', names: { provider: 'University or provider', size: 'Details', work_type: 'Subject', sector: 'Type', deadline: 'Deadline', website: 'Course page', specialisms: 'Topics', town: 'Town' } },
@@ -107,7 +115,11 @@ const EDU_TABLES: Record<string, { title: string; names?: Record<string, string>
   firm_fit: { title: 'Course fit' }, firm_lookups: { title: 'Course lookups' },
   recruiters: { title: 'Admissions and supervisors', names: { agency: 'University', opportunities: 'What they have said' } },
 };
-if (isEdu) for (const [t, e] of Object.entries(EDU_TABLES)) Object.assign(TABLES[t]!, e);
+// The other version's applications and shortlist, read only, so the profile is written from everything the person has done.
+if (PARTNER) for (const t of ['applications', 'shortlist']) TABLES[`partner_${t}`] = { ...TABLES[t]!, ...(isEdu ? {} : EDU_TABLES[t]) };
+if (isEdu) for (const [t, e] of Object.entries(EDU_TABLES)) if (!isShared(t)) Object.assign(TABLES[t]!, e);
+// The one Profiles row holds each version's own Discover settings and check times side by side.
+if (isEdu && PARTNER) TABLES['profiles']!.names = Object.fromEntries(['discover', 'jobs_checked_at', 'jobs_unread', 'mail_checked_at'].map((c) => [c, `${c} (education)`]));
 const nameOf = (spec: Spec, col: string) => spec.names?.[col] ?? col;
 
 let ids: Promise<Record<string, string>> | null = null;
@@ -117,27 +129,28 @@ function dbIds() {
     if (!process.env['NOTION_TOKEN'] || !page) throw new Error('The database is not configured (NOTION_TOKEN, NOTION_PAGE_ID).');
     // Databases may sit directly on the backend page or one level down in section pages (Discover, Shortlist, ...),
     // so the owner can organise them in Notion without the app creating duplicates.
-    const found: Record<string, string> = {};
-    const scan = async (parent: string, depth: number) => {
+    const scan = async (parent: string, depth: number, found: Record<string, string>) => {
       let cursor: string | undefined;
       do {
         const r = await notion(`blocks/${parent}/children?page_size=100${cursor ? `&start_cursor=${cursor}` : ''}`, undefined, 'GET');
         for (const b of r.results) {
           if (b.type === 'child_database' && !found[b.child_database.title]) found[b.child_database.title] = b.id;
-          if (b.type === 'child_page' && depth < 1) await scan(b.id, depth + 1);
+          if (b.type === 'child_page' && depth < 1) await scan(b.id, depth + 1, found);
         }
         cursor = r.has_more ? r.next_cursor : undefined;
       } while (cursor);
+      return found;
     };
-    await scan(page, 0);
+    const here = await scan(page, 0, {}), there = PARTNER ? await scan(PARTNER, 0, {}) : {};
     const out: Record<string, string> = {};
     for (const [name, s] of Object.entries(TABLES)) {
       const first = Object.keys(s.cols)[0]!;
       const props = Object.fromEntries(Object.entries(s.cols).map(([c, t]) => [nameOf(s, c),
         c === first ? { title: {} } : t.startsWith('n') ? { number: {} } : t === 'b' ? { checkbox: {} } : t === 'f' ? { files: {} }
           : t === 'd' ? { date: {} } : t === 'u' ? { url: {} } : t === 's' ? { select: { options: (s.options?.[c] ?? []).map(([name, color]) => ({ name, color })) } } : { rich_text: {} }]));
-      let id = found[s.title];
-      if (!id) id = (await notion('databases', { parent: { type: 'page_id', page_id: page }, title: [{ type: 'text', text: { content: s.title } }], properties: props })).id as string;
+      let id = (onPartner(name) ? there : here)[s.title];
+      if (name.startsWith('partner_')) { if (id) out[name] = id; continue; } // the other version looks after these
+      if (!id) id = (await notion('databases', { parent: { type: 'page_id', page_id: onPartner(name) ? PARTNER : page }, title: [{ type: 'text', text: { content: s.title } }], properties: props })).id as string;
       else {
         const db = await notion(`databases/${id}`, undefined, 'GET');
         const missing = Object.fromEntries(Object.entries(props).filter(([c]) => c !== nameOf(s, first) && !db.properties[c]));
@@ -208,18 +221,23 @@ function decode(spec: Spec, page: any): Row {
 
 // ---------- Cache ----------
 const TTL = 60_000;
+// Shared tables are also written by the other version: re-read them almost every time, so an edit made there is seen here
+// before it could be overwritten. (Accounts are re-read when a sign-in doesn't match, see freshUser.)
+const ttlOf = (t: string) => (isShared(t) && t !== 'users' ? 4_000 : TTL);
+const replayOf = (t: string) => (isShared(t) ? 15_000 : 120_000);
 const cache = new Map<string, { at: number; rows: Row[] }>();
 const loading = new Map<string, Promise<Row[]>>();
 // Notion's database query can lag a few seconds behind writes; recent writes are replayed over each reload.
 const recent = new Map<string, Map<string, { row: Row | null; at: number }>>();
 
-async function rows(table: string): Promise<Row[]> {
+async function rows(table: string, maxAge = ttlOf(table)): Promise<Row[]> {
   const c = cache.get(table);
-  if (c && Date.now() - c.at < TTL) return c.rows;
+  if (c && Date.now() - c.at < maxAge) return c.rows;
   let p = loading.get(table);
   if (!p) {
     p = (async () => {
-      const id = (await dbIds())[table]!;
+      const id = (await dbIds())[table];
+      if (!id) return []; // the other version has no such table yet
       const spec = TABLES[table]!;
       const out: Row[] = [];
       let cursor: string | undefined;
@@ -229,7 +247,7 @@ async function rows(table: string): Promise<Row[]> {
         cursor = r.has_more ? r.next_cursor : undefined;
       } while (cursor);
       for (const [page, w] of recent.get(table) ?? []) {
-        if (Date.now() - w.at > 120_000) { recent.get(table)!.delete(page); continue; }
+        if (Date.now() - w.at > replayOf(table)) { recent.get(table)!.delete(page); continue; }
         const i = out.findIndex((r) => r.__page === page);
         if (w.row && i >= 0) out[i] = w.row;
         else if (w.row) out.push(w.row);
@@ -568,7 +586,7 @@ function passwordOk(pw: string, stored: unknown) {
   const b = Buffer.from(h, 'base64');
   return a.length === b.length && timingSafeEqual(a, b);
 }
-const findEmail = async (email: string) => (await rows('users')).find((u) => String(u['email']).toLowerCase() === email);
+const findEmail = async (email: string, maxAge?: number) => (await rows('users', maxAge)).find((u) => String(u['email']).toLowerCase() === email);
 
 /** Verifies a token from `Authorization: Bearer …` and returns the account, or null. */
 export async function verifyToken(token?: string | null): Promise<User | null> {
@@ -580,8 +598,12 @@ export async function verifyToken(token?: string | null): Promise<User | null> {
   let claims: { sub?: string; exp?: number; p?: string };
   try { claims = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
   if (!claims.sub || !claims.exp || claims.exp * 1000 < Date.now()) return null;
-  const u = (await rows('users')).find((r) => r['id'] === claims.sub);
-  return u && claims.p === passwordMark(u) ? publicUser(u) : null;
+  // Not matching may only mean the password was just changed in the other version: look again before refusing.
+  for (const maxAge of PARTNER ? [undefined, 4_000] : [undefined]) {
+    const u = (await rows('users', maxAge)).find((r) => r['id'] === claims.sub);
+    if (u && claims.p === passwordMark(u)) return publicUser(u);
+  }
+  return null;
 }
 
 type AuthResult = { data: { session: Session | null; user: User | null }; error: { message: string } | null };
@@ -601,7 +623,9 @@ export function signUp(emailRaw: string, password: string): Promise<AuthResult> 
   });
 }
 export async function signIn(emailRaw: string, password: string): Promise<AuthResult> {
-  const u = await findEmail(String(emailRaw || '').trim().toLowerCase());
+  const email = String(emailRaw || '').trim().toLowerCase(), pw = String(password || '');
+  let u = await findEmail(email);
+  if (PARTNER && !(u && passwordOk(pw, u['password_hash']))) u = await findEmail(email, 4_000); // changed in the other version
   if (!u || !passwordOk(String(password || ''), u['password_hash'])) return authFail('Invalid login credentials');
   await serial(() => updateRow('users', u, { last_sign_in_at: now() }));
   const s = session(u);

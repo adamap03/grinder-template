@@ -5,6 +5,14 @@ import { renderErrorPage } from "./lib/error-page";
 import { clientKey, hit } from "./lib/rate-limit";
 import { configured, setupResponse } from "./lib/setup.server"; // loads saved settings into process.env first
 import { startWeeklyChecks } from "./lib/job-updates.server";
+import { isEdu } from "./lib/variant.ts";
+
+// The education version installs as its own desktop app; the careers one is public/manifest.webmanifest.
+const EDU_MANIFEST = {
+  name: "Grinder Education", short_name: "Grinder Edu", description: "Master's degrees, PhDs, courses and grants: discover, shortlist, track and write applications.",
+  start_url: "/", scope: "/", display: "standalone", background_color: "#fbf8f1", theme_color: "#26563c",
+  icons: [192, 512].map((s) => ({ src: `/app-icon-edu-${s}.png`, sizes: `${s}x${s}`, type: "image/png", purpose: "any" })),
+};
 
 
 // Optional visitor-tracker script added to every page (e.g. a dashboard's t.js), only when VISITOR_TRACKER_URL is set.
@@ -84,6 +92,7 @@ export default {
       return withHeaders(new Response("Too many requests. Please wait a minute.", { status: 429, headers: { "retry-after": "60", "content-type": "text/plain" } }));
     }
     try {
+      if (isEdu && new URL(request.url).pathname === "/app.webmanifest") return withHeaders(Response.json(EDU_MANIFEST, { headers: { "content-type": "application/manifest+json" } }));
       if (configured()) startWeeklyChecks(); // weekly job board reads (Shortlist "Updates"); starts once
       const setup = await setupResponse(request);
       if (setup) return withHeaders(setup);

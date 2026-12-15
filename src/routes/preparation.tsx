@@ -1,3 +1,4 @@
+import { isEdu, tx } from '@/lib/variant.ts';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useState, useRef } from 'react';
 import { useServerFn } from '@tanstack/react-start';
@@ -17,13 +18,13 @@ export const Route = createFileRoute('/preparation')({
   head: () =>
     pageHead({
       title: 'Preparation — Grinder',
-      description: 'Fit quiz, repeatable application answers and common interview questions.',
+      description: tx("Fit quiz, repeatable application answers and common interview questions."),
       path: '/preparation',
     }),
   component: PreparationPage,
 });
 
-const TABS = [['quiz', 'Fit quiz'], ['answers', 'Repeatable answers'], ['questions', 'Common interview questions'], ['create', 'Cover letters']] as const;
+const TABS = [['quiz', 'Fit quiz'], ['answers', 'Repeatable answers'], ['questions', 'Common interview questions'], ['create', tx("Cover letters")]] as const;
 
 function PreparationPage() {
   const { tab = 'quiz', letter } = Route.useSearch();
@@ -39,8 +40,8 @@ function PreparationPage() {
       </div>
       {/* 'letters' (the old Past cover letters tab, now part of Cover letters) still opens Cover letters for old links. */}
       {tab === 'create' || tab === 'letters' ? <CoverLetterCreator letterId={letter} /> : tab === 'quiz' ? <QuizPage /> : tab === 'answers'
-        ? <NotesDatabase table="answers" titleCol="title" titleLabel="Prompt or topic" intro="Answers you have already written for applications. Copy, adapt and reuse them." />
-        : <NotesDatabase table="interview_questions" titleCol="question" titleLabel="Question" intro="Common interview questions with your prepared answers." />}
+        ? <NotesDatabase table="answers" titleCol="title" titleLabel="Prompt or topic" intro={tx("Answers you have already written for applications. Copy, adapt and reuse them.")} />
+        : <NotesDatabase table="interview_questions" titleCol="question" titleLabel="Question" intro={tx("Common interview questions with your prepared answers.")} />}
     </Shell>
   );
 }
@@ -201,14 +202,14 @@ function QuizPage() {
   const field = 'w-full rounded-lg border bg-background/70 p-2 text-sm outline-none';
   return (
     <>
-      <div className="pb-6"><p className="max-w-2xl text-muted-foreground">Enter the company, paste the job description, pick your resume, then answer three questions about that role in your own words to see how strong your fit looks. No AI writes your answers.</p></div>
+      <div className="pb-6"><p className="max-w-2xl text-muted-foreground">{tx("Enter the company, paste the job description, pick your resume, then answer three questions about that role in your own words to see how strong your fit looks. No AI writes your answers.")}</p></div>
       {signedIn === false ? <Link to="/resume" className="underline">Sign in to take a fit quiz</Link> : (
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
           <div className="space-y-4 rounded-lg glass p-5">
             {!quiz ? (
               <>
-                <input aria-label="Company" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company, e.g. OpenAI" className={field} />
-                <textarea aria-label="Job description" value={jobText} onChange={(e) => setJobText(e.target.value)} placeholder="Paste the full job description (role, responsibilities, requirements)" rows={8} className={field} />
+                <input aria-label={tx("Company")} value={company} onChange={(e) => setCompany(e.target.value)} placeholder={tx("Company, e.g. OpenAI")} className={field} />
+                <textarea aria-label={tx("Job description")} value={jobText} onChange={(e) => setJobText(e.target.value)} placeholder={tx("Paste the full job description (role, responsibilities, requirements)")} rows={8} className={field} />
                 <p className="text-xs text-muted-foreground">{jobText.trim().length < 100 ? `Add at least ${100 - jobText.trim().length} more characters` : 'Looks good'}</p>
                 {resumes.length > 0 ? <select aria-label="Resume" value={resumeId} onChange={(e) => setResumeId(e.target.value)} className={field}>{resumes.map((r) => <option key={r.id} value={r.id}>Resume: {r.title}</option>)}<option value="">Don't use a resume</option></select> : <p className="text-xs text-muted-foreground">No saved resume yet — <Link to="/resume" className="underline">add one</Link> for questions based on your experience.</p>}
                 <Button onClick={start} disabled={busy || !company.trim() || jobText.trim().length < 100} className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60">{busy && <Loader2 className="h-4 w-4 animate-spin" />}Create my 3 questions</Button>

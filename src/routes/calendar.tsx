@@ -1,3 +1,4 @@
+import { isEdu, tx } from '@/lib/variant.ts';
 import { supabase } from '@/integrations/supabase/client';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -7,7 +8,7 @@ import { Button } from '@/components/Button';
 import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/calendar')({
-  head: () => pageHead({ title: 'Calendar — Grinder', description: 'Application closing dates and interviews, contacts and recruiter correspondence.', path: '/calendar' }),
+  head: () => pageHead({ title: 'Calendar — Grinder', description: tx("Application closing dates and interviews, contacts and recruiter correspondence."), path: '/calendar' }),
   component: CalendarPage,
 });
 
@@ -84,7 +85,7 @@ function CalendarPage() {
         <details className="group rounded-lg glass p-5">
           <summary className="flex cursor-pointer list-none items-center gap-2 text-lg font-semibold"><ChevronRight className="h-4 w-4 transition group-open:rotate-90" />Contacts <span className="text-sm font-normal text-muted-foreground">({contacts.length})</span></summary>
           <div className="mt-2 flex justify-end"><Button onClick={() => add<Contact>('contacts', setContacts, { text: '' })} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs"><Plus className="h-3.5 w-3.5" />Add</Button></div>
-          <p className="mt-1 text-xs text-muted-foreground">Mentors, people to reach out to and learn from, and careers to follow.</p>
+          <p className="mt-1 text-xs text-muted-foreground">{tx("Mentors, people to reach out to and learn from, and careers to follow.")}</p>
           <ul className="mt-3 space-y-2">
             {contacts.map((c) => (
               <li key={c.id} className="flex items-start gap-2">
@@ -102,9 +103,9 @@ function CalendarPage() {
         </details>
 
         <details className="group rounded-lg glass p-5">
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-lg font-semibold"><ChevronRight className="h-4 w-4 transition group-open:rotate-90" />Recruiter correspondence <span className="text-sm font-normal text-muted-foreground">({recruiters.length})</span></summary>
-          <div className="mt-2 flex justify-end"><Button onClick={() => add<Recruiter>('recruiters', setRecruiters, { name: 'New recruiter' }, false)} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs"><Plus className="h-3.5 w-3.5" />Add</Button></div>
-          <p className="mt-1 text-xs text-muted-foreground">Recruiters, the areas they cover and what they have offered. Email sync from Outlook is not connected yet, so add them here.</p>
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-lg font-semibold"><ChevronRight className="h-4 w-4 transition group-open:rotate-90" />{tx("Recruiter correspondence ")}<span className="text-sm font-normal text-muted-foreground">({recruiters.length})</span></summary>
+          <div className="mt-2 flex justify-end"><Button onClick={() => add<Recruiter>('recruiters', setRecruiters, { name: tx("New recruiter") }, false)} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs"><Plus className="h-3.5 w-3.5" />Add</Button></div>
+          <p className="mt-1 text-xs text-muted-foreground">{tx("Recruiters, the areas they cover and what they have offered. Email sync from Outlook is not connected yet, so add them here.")}</p>
           <ul className="mt-3 space-y-3">
             {recruiters.map((r) => (
               <li key={r.id} className="rounded-md border border-border/60 p-3">
@@ -114,7 +115,7 @@ function CalendarPage() {
                   ))}
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">Last contact<input type="date" aria-label="Last contact" defaultValue={r.last_contact?.slice(0, 10) ?? ''} onChange={(e) => update<Recruiter>('recruiters', setRecruiters, r.id, { last_contact: e.target.value || null })} className={field} /></label>
                 </div>
-                <textarea aria-label="Opportunities" placeholder="Opportunities they have put forward…" defaultValue={r.opportunities} rows={2} onBlur={(e) => e.target.value !== r.opportunities && update<Recruiter>('recruiters', setRecruiters, r.id, { opportunities: e.target.value })} className={`${field} mt-2`} />
+                <textarea aria-label="Opportunities" placeholder={tx("Opportunities they have put forward…")} defaultValue={r.opportunities} rows={2} onBlur={(e) => e.target.value !== r.opportunities && update<Recruiter>('recruiters', setRecruiters, r.id, { opportunities: e.target.value })} className={`${field} mt-2`} />
                 <textarea aria-label="Notes" placeholder="Notes" defaultValue={r.notes} rows={1} onBlur={(e) => e.target.value !== r.notes && update<Recruiter>('recruiters', setRecruiters, r.id, { notes: e.target.value })} className={`${field} mt-2`} />
                 <div className="mt-2 flex items-center gap-3 text-xs">
                   {r.email && <a href={`mailto:${r.email}`} className="underline">Email</a>}
@@ -122,7 +123,7 @@ function CalendarPage() {
                 </div>
               </li>
             ))}
-            {!recruiters.length && <li className="text-sm text-muted-foreground">No recruiters yet.</li>}
+            {!recruiters.length && <li className="text-sm text-muted-foreground">{tx("No recruiters yet.")}</li>}
           </ul>
         </details>
       </div>

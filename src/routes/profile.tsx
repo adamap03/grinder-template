@@ -1,3 +1,4 @@
+import { isEdu, tx } from '@/lib/variant.ts';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { useServerFn } from '@tanstack/react-start';
@@ -13,7 +14,7 @@ import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/profile')({
   validateSearch: (s) => z.object({ tab: z.enum(['assessment', 'manifests']).optional() }).parse(s),
-  head: () => pageHead({ title: 'My profile — Grinder', description: 'An honest outside view of you as a candidate, built up over time.', path: '/profile' }),
+  head: () => pageHead({ title: 'My profile — Grinder', description: tx("An honest outside view of you as a candidate, built up over time."), path: '/profile' }),
   component: ProfilePage,
 });
 
@@ -62,7 +63,7 @@ function ProfilePage() {
             <Link key={k} to="/profile" search={{ tab: k }} className={`rounded-full px-4 py-1.5 text-sm ${tab === k ? 'bg-primary text-primary-foreground' : 'glass hover:bg-glass-strong'}`}>{label}</Link>
           ))}
         </nav>
-        {tab === 'assessment' && <p className="mt-4 max-w-2xl text-muted-foreground">An outside view of you as a candidate, written from your resumes, cover letters, quiz answers and applications. Each new version reads the earlier ones, so it builds a longer-term opinion over time.</p>}
+        {tab === 'assessment' && <p className="mt-4 max-w-2xl text-muted-foreground">{tx("An outside view of you as a candidate, written from your resumes, cover letters, quiz answers and applications. Each new version reads the earlier ones, so it builds a longer-term opinion over time.")}</p>}
       </div>
       {signedIn === false ? <Link to="/resume" className="underline">Sign in to see your profile</Link> : tab === 'manifests' ? (signedIn && <Manifests />) : (
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">

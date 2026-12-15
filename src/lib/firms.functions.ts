@@ -173,7 +173,7 @@ export const addShortlistToDirectory = createServerFn({ method: 'POST' })
     const { data: row } = await userClient(context.userId).from('shortlist').select('*').eq('id', data.id).maybeSingle();
     if (!row) return { added: false };
     const d = await import('./directory.server');
-    return { added: await d.addFromShortlist({ name: String(row['name']), website: (row['website'] as string | null) ?? null, careers_url: (row['careers_url'] as string | null) ?? null, town: String(row['town'] ?? ''), tags: String(row['tags'] ?? '') }) };
+    return { added: await d.addFromShortlist({ name: String(row['name']), website: (row['website'] as string | null) ?? null, careers_url: (row['careers_url'] as string | null) ?? null, town: String(row['town'] ?? ''), tags: String(row['tags'] ?? ''), provider: String(row['provider'] ?? '') }) };
   });
 
 // Shortlist "Updates" card: postings new in the last week, when the job boards were last read, and a running check.

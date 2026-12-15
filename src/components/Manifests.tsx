@@ -1,3 +1,4 @@
+import { isEdu, tx } from '@/lib/variant.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -6,11 +7,11 @@ import { Button } from '@/components/Button';
 // My profile > Manifests: your career plan and goals, written now and then under the same headings. Only the latest
 // can be edited (the server enforces it); earlier ones are shown beside it to see whether you are on track or drifting.
 const HEADINGS = [
-  ['now', 'Where I am now', 'Role, skills, situation, how you feel about it.'],
-  ['one_year', 'Where I want to be in 1 year', 'The job, the place, what you will have learned.'],
-  ['five_years', 'Where I want to be in 5 years', 'The career you are building towards.'],
-  ['plan', 'How I will get there', 'Concrete steps: applications, qualifications, people, habits.'],
-  ['non_negotiables', 'What I will not compromise on', 'Values, location, balance, the kind of work.'],
+  ['now', 'Where I am now', tx("Role, skills, situation, how you feel about it.")],
+  ['one_year', 'Where I want to be in 1 year', tx("The job, the place, what you will have learned.")],
+  ['five_years', 'Where I want to be in 5 years', tx("The career you are building towards.")],
+  ['plan', 'How I will get there', tx("Concrete steps: applications, qualifications, people, habits.")],
+  ['non_negotiables', 'What I will not compromise on', tx("Values, location, balance, the kind of work.")],
 ] as const;
 type Key = (typeof HEADINGS)[number][0];
 type Manifest = { id: string; title: string; created_at: string; updated_at: string } & Record<Key, string>;
@@ -81,7 +82,7 @@ export function Manifests() {
   const box = 'rounded-lg glass p-4';
   return (
     <div className="space-y-4">
-      <p className="max-w-2xl text-muted-foreground">Write down your career plan and goals under the same headings each time. Every now and then start a new one: the earlier ones stay as they were, next to the new one, so you can see whether you are on track or drifting.</p>
+      <p className="max-w-2xl text-muted-foreground">{tx("Write down your career plan and goals under the same headings each time. Every now and then start a new one: the earlier ones stay as they were, next to the new one, so you can see whether you are on track or drifting.")}</p>
       <div className="flex flex-wrap items-center gap-3">
         <Button onClick={startNew} disabled={starting} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60">{starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{latest ? 'Start a new manifest' : 'Write my first manifest'}</Button>
         {earlier.length > 0 && (

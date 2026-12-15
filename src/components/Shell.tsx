@@ -1,3 +1,4 @@
+import { isEdu, tx } from '@/lib/variant.ts';
 import { Button } from "@/components/Button";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
@@ -8,6 +9,9 @@ import { validateTavily, listNebiusModels } from "@/lib/research.functions";
 import { ProfileMenu } from "@/components/ProfileMenu";
 import { ChatPanel } from './ChatPanel';
 import { siteLinks } from '@/lib/site.functions';
+import { BriefcaseBusiness, ChevronDown, GraduationCap } from 'lucide-react';
+import { appConfig, VARIANT_NAMES, type VariantId } from '@/lib/variant.ts';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 // Footer icons; their URLs come from the Notion "Site links" table (blank = icon without a link).
 const SOCIALS: { label: string; Icon: ComponentType<{ className?: string }>; hover: string }[] = [
@@ -15,6 +19,53 @@ const SOCIALS: { label: string; Icon: ComponentType<{ className?: string }>; hov
   { label: "YouTube", Icon: Youtube, hover: "hover:text-red-600 dark:hover:text-red-400" },
   { label: "LinkedIn", Icon: Linkedin, hover: "hover:text-blue-600 dark:hover:text-blue-400" },
 ];
+
+/** The other version's address. Links saved as localhost follow the address this page was opened on, so they also work
+ *  from a phone on the same network. */
+function versionUrl(v: VariantId): string {
+  const url = appConfig.links[v];
+  if (!url || typeof window === 'undefined') return url;
+  const u = new URL(url);
+  if (u.hostname === 'localhost' && window.location.hostname !== 'localhost') u.hostname = window.location.hostname;
+  return u.href;
+}
+
+/** Logo and name; with both versions set up (CAREERS_URL and EDUCATION_URL), a menu to switch between them. */
+function Brand() {
+  const here = VARIANT_NAMES[appConfig.variant];
+  const logo = (
+    <>
+      <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary font-display text-lg text-primary-foreground ring-1 ring-foreground/10">g</span>
+      <span className="text-lg font-semibold tracking-tight">Grinder</span>
+      <span className="hidden font-display text-base italic text-muted-foreground/80 sm:inline">{here.path}</span>
+    </>
+  );
+  const others = (Object.keys(VARIANT_NAMES) as VariantId[]).some((v) => v !== appConfig.variant && appConfig.links[v]);
+  if (!others) return <Link to="/" className="flex shrink-0 items-center gap-2.5">{logo}</Link>;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger aria-label={`Grinder ${here.label}. Switch version`} className="flex shrink-0 items-center gap-2.5 rounded-xl pr-2 transition hover:bg-foreground/5">
+        {logo}<ChevronDown className="h-4 w-4 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-72">
+        {(Object.keys(VARIANT_NAMES) as VariantId[]).map((v) => {
+          const { label, blurb, path } = VARIANT_NAMES[v];
+          const current = v === appConfig.variant;
+          const Icon = v === 'careers' ? BriefcaseBusiness : GraduationCap;
+          return (
+            <DropdownMenuItem key={v} asChild>
+              <a href={current ? '/' : versionUrl(v)} aria-current={current ? 'page' : undefined} className="flex cursor-pointer items-start gap-3 py-2">
+                <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+                <span className="min-w-0 flex-1"><span className="block font-medium">{label} <span className="font-display font-normal italic text-muted-foreground">{path}</span></span><span className="block text-xs text-muted-foreground">{blurb}</span></span>
+                {current && <Check aria-label="Open now" className="mt-0.5 h-4 w-4 shrink-0" />}
+              </a>
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 export function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -49,13 +100,7 @@ export function Shell({ children }: { children: ReactNode }) {
         }`}
       >
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3">
-          <Link to="/" className="flex shrink-0 items-center gap-2.5">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary font-display text-lg text-primary-foreground ring-1 ring-foreground/10">
-              g
-            </span>
-            <span className="text-lg font-semibold tracking-tight">Grinder</span>
-            <span className="hidden font-display text-base italic text-muted-foreground/80 xl:inline">/careers</span>
-          </Link>
+          <Brand />
           <nav aria-label="Primary" className="order-3 flex w-full flex-wrap items-center justify-center gap-1 text-sm lg:order-none lg:w-auto">
             {([
               ["/", "Discover"],
@@ -91,7 +136,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <span className="grid h-7 w-7 place-items-center rounded-md bg-primary font-display text-sm text-primary-foreground">g</span>
               <span className="text-sm font-semibold text-foreground">Grinder</span>
             </div>
-            <p>/ Careers & Resume Workspace</p>
+            <p>{tx("/ Careers & Resume Workspace")}</p>
           </div>
           <div className="flex flex-col items-center gap-5 sm:items-end">
             <div className="flex flex-col items-center gap-2 sm:items-end">

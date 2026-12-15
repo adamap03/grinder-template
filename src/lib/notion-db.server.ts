@@ -7,10 +7,11 @@
 // push eq-filters into Notion database queries.
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { DbResult, Filter, Query, Session, User } from '@/integrations/supabase/query';
+import { isEdu } from './variant.ts';
 
 // t text, n number, b checkbox, j JSON (as text), f file, d date (shows in Notion Calendar), s select, u url
 type Col = 't' | 't?' | 'n' | 'n?' | 'b' | 'j' | 'f' | 'd' | 's' | 'u';
-type Spec = { title: string; cols: Record<string, Col>; key: string[]; owner?: boolean; defaults?: Record<string, unknown>; options?: Record<string, [string, string][]> };
+type Spec = { title: string; names?: Record<string, string>; cols: Record<string, Col>; key: string[]; owner?: boolean; defaults?: Record<string, unknown>; options?: Record<string, [string, string][]> };
 type Row = Record<string, unknown> & { __page: string };
 export type Scope = { admin: true } | { admin?: false; uid: string | null };
 
@@ -36,16 +37,16 @@ const TABLES: Record<string, Spec> = {
   // letter as plain text, also read once from uploaded files so new drafts can draw on similar past letters.
   cover_letters: { title: 'Past cover letters', cols: { name: 't', id: 't', user_id: 't', date: 'd', file: 'f', notes: 't', text: 't', data: 'j', parsed: 'j', created_at: 't', updated_at: 't' }, key: ['id'], owner: true, defaults: { notes: '', text: '' } },
   // Engineering job search (Scotland first): shortlist from Discover, applications, preparation, contacts, profile.
-  shortlist: { title: 'Shortlist', cols: { name: 't', id: 't', user_id: 't', company_number: 't', town: 't', postcode: 't', website: 'u', careers_url: 'u', summary: 't', sic: 't', size: 't', notes: 't', tags: 't', vacancy_count: 'n?', vacancies: 'j', vacancy_note: 't', checked_at: 't?', embeddable: 't', created_at: 't' }, key: ['user_id', 'company_number'], owner: true, defaults: { town: '', postcode: '', summary: '', sic: '', size: '', notes: '', tags: '', vacancies: [], vacancy_note: '', embeddable: '' } },
+  shortlist: { title: 'Shortlist', cols: { name: 't', id: 't', user_id: 't', company_number: 't', town: 't', postcode: 't', website: 'u', careers_url: 'u', summary: 't', sic: 't', size: 't', notes: 't', tags: 't', vacancy_count: 'n?', vacancies: 'j', vacancy_note: 't', checked_at: 't?', embeddable: 't', provider: 't', created_at: 't' }, key: ['user_id', 'company_number'], owner: true, defaults: { provider: '', town: '', postcode: '', summary: '', sic: '', size: '', notes: '', tags: '', vacancies: [], vacancy_note: '', embeddable: '' } },
   firm_fit: { title: 'Firm fit', cols: { name: 't', id: 't', user_id: 't', company_number: 't', tier: 'n?', score: 'n?', reason: 't', scored_at: 't' }, key: ['user_id', 'company_number'], owner: true, defaults: { reason: '' } },
   // Discover search, editable in Notion: each row maps words in the search box to sectors and name filters.
   // Footer links (GitHub, YouTube, LinkedIn): paste a URL into a row to make its icon a link. Read by site.functions.ts.
   site_links: { title: 'Site links', cols: { label: 't', url: 'u' }, key: ['label'] },
   search_terms: { title: 'Search terms', cols: { term: 't', id: 't', sectors: 't', name_words: 't', also_words: 't', exclude_words: 't', notes: 't' }, key: ['term'], defaults: { sectors: '', name_words: '', also_words: '', exclude_words: '', notes: '' } },
   // Directories the Discover crawler reads firms from (Sources pop-up). The built-in IStructE directory is not stored.
-  discover_sources: { title: 'Discover sources', cols: { name: 't', id: 't', user_id: 't', url: 'u', description: 't', sector: 't', created_at: 't' }, key: ['id'], owner: true, defaults: { description: '', sector: 'engineering' } },
+  discover_sources: { title: 'Discover sources', cols: { name: 't', id: 't', user_id: 't', url: 'u', description: 't', sector: 't', created_at: 't' }, key: ['id'], owner: true, defaults: { description: '' } },
   // Firms read from the IStructE directory and the Sources pop-up (src/lib/directory.server.ts). Id = listing slug.
-  directory_firms: { title: 'Directory firms', cols: { name: 't', id: 't', source: 't', listing_url: 'u', website: 'u', careers_url: 'u', careers_checked: 't', email: 't', phone: 't', contact: 't', description: 't', address: 't', town: 't', postcode: 't', nation: 't', lat: 'n?', lng: 'n?', size: 't', specialisms: 't', work_type: 't', sector: 't', crawled_at: 't' }, key: ['id'], defaults: { sector: 'engineering' } },
+  directory_firms: { title: 'Directory firms', cols: { name: 't', id: 't', source: 't', listing_url: 'u', website: 'u', careers_url: 'u', careers_checked: 't', email: 't', phone: 't', contact: 't', description: 't', address: 't', town: 't', postcode: 't', nation: 't', lat: 'n?', lng: 'n?', size: 't', specialisms: 't', work_type: 't', sector: 't', provider: 't', deadline: 't', crawled_at: 't' }, key: ['id'], defaults: { provider: '', deadline: '' } },
   firm_lookups: { title: 'Firm lookups', cols: { name: 't', company_number: 't', website: 'u', careers_url: 'u', summary: 't', page_text: 't', checked_at: 't' }, key: ['company_number'], defaults: { summary: '', page_text: '' } },
   applications: {
     title: 'Applications',
@@ -95,6 +96,18 @@ function notion(path: string, body?: unknown, method = 'POST'): Promise<any> {
   return p;
 }
 
+// Education version: what its Notion tables and columns are called (the code uses the same keys in both versions).
+const EDU_TABLES: Record<string, { title: string; names?: Record<string, string> }> = {
+  directory_firms: { title: 'Courses and funding', names: { provider: 'University or provider', size: 'Details', work_type: 'Subject', sector: 'Type', deadline: 'Deadline', website: 'Course page', specialisms: 'Topics', town: 'Town' } },
+  shortlist: { title: 'Shortlist', names: { provider: 'University or provider', careers_url: 'Course page', vacancies: 'Openings', vacancy_count: 'Openings count', vacancy_note: 'Openings note' } },
+  applications: { title: 'Applications', names: { Company: 'University or provider', Position: 'Course or grant', 'Salary Range': 'Fees or funding' } },
+  cover_letters: { title: 'Personal statements' },
+  firm_fit: { title: 'Course fit' }, firm_lookups: { title: 'Course lookups' },
+  recruiters: { title: 'Admissions and supervisors', names: { agency: 'University', opportunities: 'What they have said' } },
+};
+if (isEdu) for (const [t, e] of Object.entries(EDU_TABLES)) Object.assign(TABLES[t]!, e);
+const nameOf = (spec: Spec, col: string) => spec.names?.[col] ?? col;
+
 let ids: Promise<Record<string, string>> | null = null;
 function dbIds() {
   ids ??= (async () => {
@@ -118,14 +131,14 @@ function dbIds() {
     const out: Record<string, string> = {};
     for (const [name, s] of Object.entries(TABLES)) {
       const first = Object.keys(s.cols)[0]!;
-      const props = Object.fromEntries(Object.entries(s.cols).map(([c, t]) => [c,
+      const props = Object.fromEntries(Object.entries(s.cols).map(([c, t]) => [nameOf(s, c),
         c === first ? { title: {} } : t.startsWith('n') ? { number: {} } : t === 'b' ? { checkbox: {} } : t === 'f' ? { files: {} }
           : t === 'd' ? { date: {} } : t === 'u' ? { url: {} } : t === 's' ? { select: { options: (s.options?.[c] ?? []).map(([name, color]) => ({ name, color })) } } : { rich_text: {} }]));
       let id = found[s.title];
       if (!id) id = (await notion('databases', { parent: { type: 'page_id', page_id: page }, title: [{ type: 'text', text: { content: s.title } }], properties: props })).id as string;
       else {
         const db = await notion(`databases/${id}`, undefined, 'GET');
-        const missing = Object.fromEntries(Object.entries(props).filter(([c]) => c !== first && !db.properties[c]));
+        const missing = Object.fromEntries(Object.entries(props).filter(([c]) => c !== nameOf(s, first) && !db.properties[c]));
         if (Object.keys(missing).length) await notion(`databases/${id}`, { properties: missing }, 'PATCH');
       }
       out[name] = id;
@@ -150,11 +163,12 @@ function richText(s: string) {
   return out;
 }
 function encode(spec: Spec, values: Record<string, unknown>) {
-  const first = Object.keys(spec.cols)[0];
+  const first = nameOf(spec, Object.keys(spec.cols)[0]!);
   const props: Record<string, unknown> = {};
-  for (const [c, v] of Object.entries(values)) {
-    const t = spec.cols[c];
+  for (const [col, v] of Object.entries(values)) {
+    const t = spec.cols[col];
     if (!t) continue;
+    const c = nameOf(spec, col);
     if (t === 'f') props[c] = { files: v ? [{ type: 'file_upload', file_upload: { id: (v as { upload: string }).upload }, name: (v as { name: string }).name.slice(0, 100) }] : [] };
     else if (t.startsWith('n')) props[c] = { number: v == null || v === '' ? null : Number(v) };
     else if (t === 'd') props[c] = { date: v ? { start: String(v) } : null };
@@ -172,7 +186,7 @@ function encode(spec: Spec, values: Record<string, unknown>) {
 function decode(spec: Spec, page: any): Row {
   const row: Row = { __page: page.id };
   for (const [c, t] of Object.entries(spec.cols)) {
-    const p = page.properties[c];
+    const p = page.properties[nameOf(spec, c)];
     if (!p) { row[c] = null; continue; }
     if (t === 'f') row[c] = p.files?.[0]?.file?.url ?? null;
     else if (t.startsWith('n')) row[c] = p.number ?? (t === 'n' ? 0 : null);

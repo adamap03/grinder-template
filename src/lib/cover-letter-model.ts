@@ -1,9 +1,12 @@
 // Cover letters made in Preparation > Create new cover letter: the letter model, the letter types offered, and PDF /
 // Word export. Saved in the Notion "Past cover letters" table (data = this model, text = the letter as plain text).
+import { isEdu, tx } from './variant.ts';
 import { z } from 'zod';
 
-/** Starting points offered in the creator. Add a type here and it appears in the picker and guides Claude's draft. */
-export const LETTER_TYPES = [
+type LetterTypeSpec = { id: string; name: string; blurb: string; guide: string; statement?: boolean };
+/** Starting points offered in the creator. Add a type here and it appears in the picker and guides Claude's draft.
+ *  statement: a continuous statement (name and title only), without the address, greeting and sign-off of a letter. */
+const CAREERS_TYPES: LetterTypeSpec[] = [
   {
     id: 'graduate', name: 'Engineering graduate scheme',
     blurb: "Applying to an engineering firm's graduate programme.",
@@ -19,8 +22,34 @@ export const LETTER_TYPES = [
     blurb: 'Any other role: retail, hospitality, admin, part-time or temporary work.',
     guide: 'A UK cover letter for a job outside engineering. Lead with why this employer and this role, then the transferable strengths the advert asks for (reliability, customer service, teamwork, organisation, communication), backed by real examples from any work, study or volunteering. Mention the engineering degree only briefly, as evidence of a useful skill. Do not use engineering jargon. Half a page to one page.',
   },
-] as const;
-export type LetterType = (typeof LETTER_TYPES)[number]['id'];
+];
+const EDU_LETTER_TYPES: LetterTypeSpec[] = [
+  {
+    id: 'masters', name: "Master's personal statement", statement: true,
+    blurb: 'Why this course, why you are ready for it, and where it leads.',
+    guide: "A UK master's personal statement. Open with a specific interest in the subject, not a childhood story or a quotation. Show why this course (named modules, staff, projects or facilities from the page), how the undergraduate degree, dissertation, projects and work prepare the candidate, and what they will do with it. Continuous prose, no greeting or sign-off. 500-700 words unless the page gives a limit, which must be kept.",
+  },
+  {
+    id: 'phd', name: 'PhD or research application',
+    blurb: 'A letter for a studentship or to a possible supervisor.',
+    guide: 'A cover letter for a UK PhD or research studentship, or to a possible supervisor. Lead with the project or research area and the question that interests the candidate, then research skills with evidence (dissertation, methods, software, fieldwork), fit with the group or supervisor, and readiness for independent work. Precise and modest about what is not yet known. One page.',
+  },
+  {
+    id: 'grant', name: 'Scholarship or grant statement', statement: true,
+    blurb: 'How you meet the criteria and what the money makes possible.',
+    guide: "A UK scholarship, bursary or grant statement. Answer the funder's own criteria one by one with evidence, say exactly what the money will be used for and what it makes possible, and tie it to the funder's stated aims. Direct and concrete, no pleading. Continuous prose, no greeting or sign-off. 300-500 words unless the page gives a limit, which must be kept.",
+  },
+  {
+    id: 'short', name: 'Short course application', statement: true,
+    blurb: 'A brief motivation for a short course or certificate.',
+    guide: 'A short motivation for a UK short course, certificate or CPD place: what the candidate wants to be able to do afterwards, the relevant background they bring, and why this course. 150-300 words, continuous prose, no greeting or sign-off.',
+  },
+];
+export const LETTER_TYPES = isEdu ? EDU_LETTER_TYPES : CAREERS_TYPES;
+export type LetterType = string;
+export const isStatement = (l: { type: string }) => !!LETTER_TYPES.find((t) => t.id === l.type)?.statement;
+/** What one of these is called in names and files. */
+export const LETTER_NOUN = isEdu ? 'Statement' : 'Cover letter';
 
 export const LetterFormatSchema = z.object({
   font: z.enum(['Arial', 'Georgia', 'Helvetica', 'Times New Roman']),
@@ -51,24 +80,25 @@ export const ACCENT_RGB = { charcoal: [42, 42, 42], green: [38, 86, 60], blue: [
 export const todayLong = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 export function blankLetter(type: LetterType, sender: Letter['sender']): Letter {
-  return { type, company: '', role: '', sender, date: todayLong(), recipient: 'Hiring Manager', salutation: 'Dear Hiring Manager,', paragraphs: [''], signOff: 'Yours sincerely,', format: defaultLetterFormat, inspiredBy: [], check: [] };
+  return { type, company: '', role: '', sender, date: todayLong(), recipient: tx("Hiring Manager"), salutation: tx("Dear Hiring Manager,"), paragraphs: [''], signOff: 'Yours sincerely,', format: defaultLetterFormat, inspiredBy: [], check: [] };
 }
 
 /** Saved rows may predate a field; fill gaps so an old letter always opens. */
 export function readLetter(v: unknown): Letter | null {
   const r = LetterSchema.partial().safeParse(v);
   if (!r.success || !Array.isArray(r.data.paragraphs)) return null;
-  const base = blankLetter('graduate', { name: '', contact: '' });
+  const base = blankLetter(LETTER_TYPES[0]!.id, { name: '', contact: '' });
   return { ...base, ...r.data, format: { ...defaultLetterFormat, ...(r.data.format ?? {}) } } as Letter;
 }
 
 /** The letter as plain text, top to bottom (saved for search and as inspiration for later letters). */
 export function letterText(l: Letter): string {
+  if (isStatement(l)) return [l.sender.name, [l.role, l.company].filter(Boolean).join(', '), '', ...l.paragraphs.flatMap((p) => [p, ''])].join('\n').replace(/\n{3,}/g, '\n\n').trim();
   return [l.sender.name, l.sender.contact, '', l.date, '', l.recipient, '', l.role ? `Re: ${l.role}` : '', '', l.salutation, '', ...l.paragraphs.flatMap((p) => [p, '']), l.signOff, '', l.sender.name]
     .join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-const fileName = (l: Letter) => `Cover letter - ${[l.company, l.role].filter(Boolean).join(' - ') || 'draft'}`.replace(/[\\/:*?"<>|]/g, '');
+const fileName = (l: Letter) => `${LETTER_NOUN} - ${[l.company, l.role].filter(Boolean).join(' - ') || 'draft'}`.replace(/[\\/:*?"<>|]/g, '');
 const jsFont = (f: LetterFormat['font']) => (f === 'Georgia' || f === 'Times New Roman' ? 'times' : 'helvetica');
 
 export async function letterPDF(l: Letter) {
@@ -91,13 +121,19 @@ export async function letterPDF(l: Letter) {
   };
   write(l.sender.name, { bold: true, size: fontSize + 5, color: ACCENT_RGB[accent], gapAfter: 0 });
   write(l.sender.contact, { size: fontSize - 1 });
-  write(l.date);
-  write(l.recipient);
-  if (l.role) write(`Re: ${l.role}`, { bold: true });
-  write(l.salutation);
+  const statement = isStatement(l);
+  if (statement) write([l.role, l.company].filter(Boolean).join(', '), { bold: true });
+  else {
+    write(l.date);
+    write(l.recipient);
+    if (l.role) write(`Re: ${l.role}`, { bold: true });
+    write(l.salutation);
+  }
   for (const p of l.paragraphs.filter((p) => p.trim())) write(p);
-  write(l.signOff, { gapAfter: line * 1.6 });
-  write(l.sender.name, { bold: true });
+  if (!statement) {
+    write(l.signOff, { gapAfter: line * 1.6 });
+    write(l.sender.name, { bold: true });
+  }
   pdf.save(`${fileName(l)}.pdf`);
 }
 
@@ -114,13 +150,10 @@ export async function letterDOCX(l: Letter) {
       children: [
         para(l.sender.name, { bold: true, size: size + 10, color, after: 0 }),
         para(l.sender.contact, { size: size - 2 }),
-        para(l.date),
-        para(l.recipient),
-        ...(l.role ? [para(`Re: ${l.role}`, { bold: true })] : []),
-        para(l.salutation),
+        ...(isStatement(l) ? [para([l.role, l.company].filter(Boolean).join(', '), { bold: true })]
+          : [para(l.date), para(l.recipient), ...(l.role ? [para(`Re: ${l.role}`, { bold: true })] : []), para(l.salutation)]),
         ...l.paragraphs.filter((p) => p.trim()).map((p) => para(p)),
-        para(l.signOff, { after: 10 }),
-        para(l.sender.name, { bold: true }),
+        ...(isStatement(l) ? [] : [para(l.signOff, { after: 10 }), para(l.sender.name, { bold: true })]),
       ],
     }],
   });

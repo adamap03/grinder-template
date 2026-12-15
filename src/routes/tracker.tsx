@@ -1,3 +1,4 @@
+import { isEdu, tx } from '@/lib/variant.ts';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
@@ -17,8 +18,9 @@ export const Route = createFileRoute('/tracker')({
 // Same columns and order as the Notion "Applications" database (copied from the Job Tracker).
 type App = { id: string; Company: string; Position: string | null; Location: string; date: string | null; 'Closing Date': string | null; Status: string | null; 'Salary Range': string; 'Link(s)': string; 'Interview Date': string | null };
 const STATUSES = ['Applying', 'Applied', 'Interviewing', 'No Response', 'Accepted', 'Rejected', 'Rejected (unanswered)', 'Pass'];
-// "Applied" with no other status 15 days after the date applied counts as an unanswered rejection.
-const UNANSWERED_DAYS = 15;
+// "Applied" with no other status this many days after the date applied counts as an unanswered rejection. Universities
+// and funders take much longer to answer than employers, so the education version waits 12 weeks.
+const UNANSWERED_DAYS = isEdu ? 84 : 15;
 const unanswered = (r: App) => r.Status === 'Applied' && !!r.date && Date.now() - new Date(`${r.date.slice(0, 10)}T00:00:00`).getTime() >= UNANSWERED_DAYS * 864e5;
 // Outcome groups for the chart; colors are the first categorical slots of the dataviz palette, in fixed order.
 const OUTCOMES = [
@@ -135,7 +137,7 @@ function TrackerPage() {
           </section>
 
           <div className="mt-6 flex flex-wrap gap-2">
-            <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg glass px-3"><Search className="h-4 w-4 text-muted-foreground" /><input aria-label="Search applications" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search company, position, location…" className="h-10 flex-1 bg-transparent text-sm outline-none" /></label>
+            <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg glass px-3"><Search className="h-4 w-4 text-muted-foreground" /><input aria-label="Search applications" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("Search company, position, location…")} className="h-10 flex-1 bg-transparent text-sm outline-none" /></label>
             <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 rounded-lg glass px-3 text-sm"><option value="">All statuses</option>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
             <select aria-label="Filter by location" value={place} onChange={(e) => setPlace(e.target.value)} className="h-10 rounded-lg glass px-3 text-sm"><option value="">All locations</option>{places.map(([k, label, n]) => <option key={k} value={k}>{label} ({n})</option>)}</select>
             <Button onClick={add} className="flex items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"><Plus className="h-4 w-4" />Add</Button>
@@ -143,7 +145,7 @@ function TrackerPage() {
           {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
           <div className="mt-3 overflow-x-auto rounded-lg glass">
             <table className="w-full text-left text-sm">
-              <thead className="text-xs text-muted-foreground"><tr>{['Company', 'Position', 'Location', 'Date applied', 'Closing date', 'Status', 'Salary Range', 'Link(s)', 'Interview Date', ''].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead>
+              <thead className="text-xs text-muted-foreground"><tr>{[...(isEdu ? ['University or provider', 'Course or grant'] : ['Company', 'Position']), 'Location', 'Date applied', isEdu ? 'Deadline' : 'Closing date', 'Status', isEdu ? 'Fees or funding' : 'Salary Range', 'Link(s)', 'Interview Date', ''].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead>
               <tbody>
                 {shown.map((r) => (
                   <tr key={r.id} className="border-t border-border/50 align-top">

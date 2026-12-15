@@ -1,3 +1,4 @@
+import { isEdu, tx } from '@/lib/variant.ts';
 import { Button } from "@/components/Button";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -35,7 +36,7 @@ function download(text: string, name: string) {
 
 export function ChatPanel({
   context,
-  title = "Career assistant",
+  title = tx("Career assistant"),
   suggestions = [],
   className = "",
   trigger,
@@ -327,7 +328,7 @@ export function ChatPanel({
             {resumes.length === 0 && <option value="">No saved resume (sign in / upload)</option>}
             {resumes.map((r) => <option key={r.id} value={r.id}>Using: {r.title}</option>)}
           </select>
-          <input aria-label="Target role or job URL" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="Role + company, or job URL" className="min-w-40 flex-1 rounded border bg-background/70 p-1 outline-none" />
+          <input aria-label={tx("Target role or job URL")} value={target} onChange={(e) => setTarget(e.target.value)} placeholder={tx("Role + company, or job URL")} className="min-w-40 flex-1 rounded border bg-background/70 p-1 outline-none" />
           {status && !busy && <span className="text-muted-foreground">{status}</span>}
         </div>
       )}
@@ -412,7 +413,7 @@ export function ChatPanel({
               send(input);
             }
           }}
-          placeholder={deep ? "e.g. Write a cover letter for this role…" : "Message Grinder… type @ to pick a company"}
+          placeholder={deep ? tx("e.g. Write a cover letter for this role…") : tx("Message Grinder… type @ to pick a company")}
           className="flex-1 resize-none bg-transparent px-2 py-1 text-sm outline-none"
         />
         {busy ? (

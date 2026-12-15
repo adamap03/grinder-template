@@ -1,7 +1,10 @@
 // The one list of sectors, used everywhere: Discover's tickboxes and Sources pop-ups, Shortlist tags and filter, the
 // Search terms table and every source read. Firms and sources store the key; people see the label (Shortlist tags
 // are labels). Add or rename a sector here only; nothing else keeps its own list.
-export const SECTOR_LIST = [
+// In the education version the categories are types of opportunity (EDU_TYPES), and this list becomes the subjects.
+import { isEdu } from './variant.ts';
+
+export const SUBJECT_LIST = [
   { key: 'engineering', label: 'Civil & structural engineering design', aliases: ['engineering'] },
   { key: 'architecture', label: 'Architecture', aliases: [] },
   { key: 'planning', label: 'Town/urban planning & landscape architecture', aliases: ['town/urban planning', 'landscape architecture', 'planning'] },
@@ -16,8 +19,22 @@ export const SECTOR_LIST = [
   { key: 'misc', label: 'Miscellaneous', aliases: ['misc'] },
 ] as const;
 
-export type SectorKey = (typeof SECTOR_LIST)[number]['key'];
-export const SECTOR_KEYS = SECTOR_LIST.map((s) => s.key) as SectorKey[];
+/** Education version: what is on offer. Each source belongs to one type; its subject is a second filter. */
+export const EDU_TYPES = [
+  { key: 'masters', label: "Master's degrees", aliases: ['masters', 'master', 'msc', 'ma', 'meng'] },
+  { key: 'phd', label: 'PhD & research', aliases: ['phd', 'doctorate', 'research'] },
+  { key: 'short', label: 'Short courses & certificates', aliases: ['course', 'courses', 'short courses', 'cpd', 'certificate'] },
+  { key: 'grant', label: 'Grants & scholarships', aliases: ['grant', 'grants', 'scholarship', 'scholarships', 'funding', 'bursary'] },
+] as const;
+
+export type SubjectKey = (typeof SUBJECT_LIST)[number]['key'];
+export type SectorKey = SubjectKey | (typeof EDU_TYPES)[number]['key'];
+export const SECTOR_LIST: readonly { key: SectorKey; label: string; aliases: readonly string[] }[] = isEdu ? EDU_TYPES : SUBJECT_LIST;
+/** Where a row without a (known) sector goes, and where an added firm with no tag goes. */
+export const DEFAULT_SECTOR = SECTOR_LIST[0]!.key;
+export const OTHER_SECTOR = SECTOR_LIST.at(-1)!.key;
+export const SUBJECTS = Object.fromEntries(SUBJECT_LIST.map((s) => [s.key, s.label])) as Record<SubjectKey, string>;
+export const SECTOR_KEYS = SECTOR_LIST.map((s) => s.key);
 export const SECTORS = Object.fromEntries(SECTOR_LIST.map((s) => [s.key, s.label])) as Record<SectorKey, string>;
 export const isSectorKey = (k: string): k is SectorKey => (SECTOR_KEYS as string[]).includes(k);
 
@@ -25,6 +42,6 @@ export const isSectorKey = (k: string): k is SectorKey => (SECTOR_KEYS as string
 export function sectorKeyOf(text: string): SectorKey | null {
   const t = text.trim().toLowerCase();
   if (!t) return null;
-  const hit = SECTOR_LIST.find((s) => s.key === t || s.label.toLowerCase() === t || (s.aliases as readonly string[]).includes(t));
+  const hit = SECTOR_LIST.find((s) => s.key === t || s.label.toLowerCase() === t || s.aliases.includes(t));
   return hit ? hit.key : null;
 }

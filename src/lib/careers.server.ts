@@ -1,12 +1,14 @@
 // A firm's careers / vacancies page, found without AI. Used when a source is read (Discover), when a firm is
 // shortlisted, and by the company research page.
 import { fetchPage } from './claude.server';
+import { isEdu } from './variant.ts';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; Grinder/1.0)' };
 const CAREER_TEXT = /career|vacanc|\bjobs?\b|join (us|our team)|recruit|work (with|for) us|opportunit/i;
 
 // Many small-firm sites build their menu in JavaScript, so the homepage shows no careers link; try the usual addresses.
 export async function guessCareers(home: string): Promise<string | null> {
+  if (isEdu) return null; // a university's jobs page is not what the education version is after
   const paths = ['/careers', '/vacancies', '/jobs', '/join-us', '/careers/', '/vacancies/', '/work-with-us', '/about/careers'];
   const hits = await Promise.all(paths.map(async (p) => {
     const r = await fetchPage(home + p, { headers: UA }, 10000).catch(() => null);
@@ -17,6 +19,7 @@ export async function guessCareers(home: string): Promise<string | null> {
 
 /** The firm's careers / vacancies page: a link on its homepage that says so, else the usual addresses (/careers...). */
 export async function careersPageOf(website: string): Promise<string | null> {
+  if (isEdu) return null;
   let home: URL;
   try { home = new URL(website); } catch { return null; }
   const res = await fetchPage(home.href, { headers: UA }, 15000).catch(() => null);

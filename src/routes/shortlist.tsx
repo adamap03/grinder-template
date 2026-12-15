@@ -1,3 +1,4 @@
+import { isEdu, tx } from '@/lib/variant.ts';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { useServerFn } from '@tanstack/react-start';
@@ -14,7 +15,7 @@ import { SECTOR_LIST, SECTORS as SECTOR_LABEL, sectorKeyOf } from '@/lib/sectors
 import { sameFirm } from '@/lib/firm-key';
 
 export const Route = createFileRoute('/shortlist')({
-  head: () => pageHead({ title: 'Shortlist — Grinder', description: 'Your shortlisted firms and their job boards.', path: '/shortlist' }),
+  head: () => pageHead({ title: 'Shortlist — Grinder', description: tx("Your shortlisted firms and their job boards."), path: '/shortlist' }),
   component: ShortlistPage,
 });
 
@@ -23,7 +24,7 @@ type Vacancy = { title: string; location: string; url: string; closing_date: str
 const isNew = (v: Vacancy) => !v.baseline && !!v.first_seen && Date.now() - Date.parse(v.first_seen) < 7 * 24 * 3600_000;
 type Firm = {
   id: string; name: string; company_number: string; town: string; website: string | null; careers_url: string | null; summary: string; sic: string; size: string; notes: string; tags: string;
-  vacancies: Vacancy[] | null; vacancy_note: string; checked_at: string | null; embeddable: string;
+  vacancies: Vacancy[] | null; vacancy_note: string; checked_at: string | null; embeddable: string; provider?: string;
 };
 // Sector tags come from the one list in src/lib/sectors.ts (same as Discover); tags store the sector label.
 const SECTORS = SECTOR_LIST.map((s) => s.label);
@@ -35,8 +36,9 @@ const sectorsOf = (f: Firm) => [...new Set(f.tags.split(',').map((s) => s.trim()
 function ShortlistPage() {
   const [rows, setRows] = useState<Firm[] | null>(null);
   // Application tracker rows, to show on each card whether that firm has been applied to (matched by firm name).
-  const [apps, setApps] = useState<{ Company: string; Status: string | null; date: string | null }[]>([]);
-  const appsFor = (f: Firm) => apps.filter((a) => sameFirm(a.Company, f.name)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  const [apps, setApps] = useState<{ Company: string; Position?: string | null; Status: string | null; date: string | null }[]>([]);
+  // Education: one university can have several courses here, so the course name must match too.
+  const appsFor = (f: Firm) => apps.filter((a) => (isEdu ? a.Company === (f.provider || f.name) && (a.Position || f.name) === f.name : sameFirm(a.Company, f.name))).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [q, setQ] = useState('');
   const [sector, setSector] = useState('');
@@ -52,9 +54,9 @@ function ShortlistPage() {
       if (!data.session) return;
       const [r, ap] = await Promise.all([
         supabase.from('shortlist').select('*').order('created_at', { ascending: false }),
-        supabase.from('applications').select('Company,Status,date'),
+        supabase.from('applications').select('Company,Position,Status,date'),
       ]);
-      setApps((ap.data as unknown as { Company: string; Status: string | null; date: string | null }[]) || []);
+      setApps((ap.data as unknown as { Company: string; Position?: string | null; Status: string | null; date: string | null }[]) || []);
       const list = (r.data as unknown as Firm[]) || [];
       setRows(list);
       // Firms shortlisted from Discover often have only a website: find their careers / vacancies page so the card
@@ -73,7 +75,7 @@ function ShortlistPage() {
   const places = useMemo(() => [...new Set((rows || []).map((f) => f.town.trim()).filter(Boolean))].sort(), [rows]);
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return (rows || []).filter((f) => (!t || `${f.name} ${f.town} ${f.notes}`.toLowerCase().includes(t)) && (!sector || sectorsOf(f).includes(sector)) && (!place || f.town.trim() === place));
+    return (rows || []).filter((f) => (!t || `${f.name} ${f.provider ?? ''} ${f.town} ${f.notes}`.toLowerCase().includes(t)) && (!sector || sectorsOf(f).includes(sector)) && (!place || f.town.trim() === place));
   }, [rows, q, sector, place]);
   const patch = (id: string, p: Partial<Firm>) => {
     setRows((old) => old?.map((x) => (x.id === id ? { ...x, ...p } : x)) ?? old);
@@ -84,8 +86,8 @@ function ShortlistPage() {
   return (
     <Shell>
       <section className="pt-4 text-center">
-        <h1 className="font-display text-5xl sm:text-6xl">Your shortlisted firms</h1>
-        <p className="mt-2 text-muted-foreground">Open a firm to check its job board.</p>
+        <h1 className="font-display text-5xl sm:text-6xl">{tx("Your shortlisted firms")}</h1>
+        <p className="mt-2 text-muted-foreground">{tx("Open a firm to check its job board.")}</p>
       </section>
       {signedIn === false ? <p className="mt-8 text-center"><Link to="/resume" className="underline">Sign in to see your shortlist</Link></p> : (
         <>
@@ -96,14 +98,14 @@ function ShortlistPage() {
               <input aria-label="Search shortlist" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, place or notes…" className="h-11 flex-1 bg-transparent text-sm outline-none" />
             </div>
             <select aria-label="Sector" value={sector} onChange={(e) => setSector(e.target.value)} className={ctl}>
-              <option value="">All sectors</option>{SECTORS.map((s) => <option key={s}>{s}</option>)}
+              <option value="">{tx("All sectors")}</option>{SECTORS.map((s) => <option key={s}>{s}</option>)}
             </select>
             <select aria-label="Location" value={place} onChange={(e) => setPlace(e.target.value)} className={ctl}>
               <option value="">All locations</option>{places.map((p) => <option key={p}>{p}</option>)}
             </select>
-            <Button onClick={() => setAdding(true)} className="flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"><Plus className="h-4 w-4" />Add firm</Button>
+            <Button onClick={() => setAdding(true)} className="flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"><Plus className="h-4 w-4" />{tx("Add firm")}</Button>
           </div>
-          <p className="mt-4 text-center text-xs text-muted-foreground">{!rows ? 'Loading…' : rows.length ? `${shown.length} of ${rows.length} firms` : 'No firms yet. Add one, or shortlist firms from Discover.'}</p>
+          <p className="mt-4 text-center text-xs text-muted-foreground">{!rows ? 'Loading…' : rows.length ? `${shown.length} of ${rows.length}${isEdu ? '' : ' firms'}` : tx("No firms yet. Add one, or shortlist firms from Discover.")}</p>
           {!rows && <div className="mt-10 flex justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((c) => {
@@ -114,7 +116,7 @@ function ShortlistPage() {
                     {domain ? <img src={logoFor(domain)} alt="" className="h-11 w-11 rounded-lg bg-glass-strong object-contain p-1.5" loading="lazy" /> : <div className="h-11 w-11 rounded-lg bg-glass-strong" />}
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{c.name}</div>
-                      <div className="truncate text-xs text-muted-foreground">{sectorsOf(c).join(' · ') || domain}</div>
+                      <div className="truncate text-xs text-muted-foreground">{(isEdu ? [c.provider, ...sectorsOf(c)].filter(Boolean).join(' · ') : sectorsOf(c).join(' · ')) || domain}</div>
                     </div>
                     {c.size && <span className="shrink-0 self-start text-xs text-muted-foreground">{c.size.split(' (')[0]}</span>}
                   </div>
@@ -173,9 +175,9 @@ function Updates({ onOpen, onChecked }: { onOpen: (firmId: string) => void; onCh
         <div>
           <h2><Button aria-expanded={open} onClick={toggle} className="flex items-center gap-2 font-semibold"><ChevronDown className={`h-4 w-4 transition ${open ? '' : '-rotate-90'}`} />Updates{!!added && <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">{added} new</span>}{!!based && <span className="rounded-full border px-2 py-0.5 text-xs font-normal">{based} current</span>}</Button></h2>
           {open && <p className="text-xs text-muted-foreground">
-            {u?.status.running ? `Reading job boards… ${u.status.done} of ${u.status.total}`
-              : u?.checked_at ? `Job boards read ${day(u.checked_at)}; next check ${u.next_at ? day(u.next_at) : 'soon'}. New postings from the last 7 days.`
-              : "Every shortlisted firm's job board is read once a week, and new postings are listed here."}
+            {u?.status.running ? `${isEdu ? 'Reading pages' : 'Reading job boards'}… ${u.status.done} of ${u.status.total}`
+              : u?.checked_at ? `${isEdu ? 'Pages' : 'Job boards'} read ${day(u.checked_at)}; next check ${u.next_at ? day(u.next_at) : 'soon'}. ${isEdu ? 'What is new' : 'New postings'} from the last 7 days.`
+              : tx("Every shortlisted firm's job board is read once a week, and new postings are listed here.")}
           </p>}
         </div>
         <Button disabled={!u || u.status.running} onClick={() => void now()} className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm disabled:opacity-60">
@@ -184,7 +186,7 @@ function Updates({ onOpen, onChecked }: { onOpen: (firmId: string) => void; onCh
       </div>
       {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
       {open && <>
-      {u && !u.status.running && u.checked_at && !u.postings.length && <p className="mt-3 text-sm text-muted-foreground">No new postings on your shortlisted firms' job boards this week.</p>}
+      {u && !u.status.running && u.checked_at && !u.postings.length && <p className="mt-3 text-sm text-muted-foreground">{tx("No new postings on your shortlisted firms' job boards this week.")}</p>}
       {based > 0 && <p className="mt-3 text-xs text-muted-foreground">First check: <b>Current</b> postings are everything open now, your baseline. They show for this week; from the next check only <b>New</b> additions are listed.</p>}
       {byFirm.length > 0 && (
         <ul className="mt-3 space-y-3">
@@ -206,7 +208,7 @@ function Updates({ onOpen, onChecked }: { onOpen: (firmId: string) => void; onCh
       )}
       {u && !u.status.running && u.unread.length > 0 && (
         <p className="mt-3 text-xs text-muted-foreground">
-          Read {u.boards - u.unread.length} of {u.boards} job boards. These only show their listings in a browser, so check them yourself:{' '}
+          Read {u.boards - u.unread.length} of {u.boards} {isEdu ? 'pages' : 'job boards'}. These only show their listings in a browser, so check them yourself:{' '}
           {u.unread.map((f, i) => <span key={f.id}>{i ? ', ' : ''}<Button onClick={() => onOpen(f.id)} className="underline">{f.name}</Button></span>)}.
         </p>
       )}
@@ -252,19 +254,19 @@ function FirmView({ firm, onClose, onPatch, onRemove }: { firm: Firm; onClose: (
       <div role="dialog" aria-modal="true" aria-label={firm.name} className="flex w-full flex-col overflow-hidden rounded-xl bg-background shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <header className="flex flex-wrap items-center gap-3 border-b p-3">
           {cleanDomain(url) && <img src={logoFor(cleanDomain(firm.website || url))} alt="" className="h-8 w-8 rounded bg-glass-strong p-1" />}
-          <div className="min-w-0 flex-1"><div className="truncate font-semibold">{firm.name}</div><div className="truncate text-xs text-muted-foreground">{[firm.town, tags.join(' · ')].filter(Boolean).join(' · ')}</div></div>
-          {url && <a href={url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs">Open job board<ExternalLink className="h-3 w-3" /></a>}
-          <Link {...companyLink(firm.name, cleanDomain(firm.website || url) || undefined)} className="rounded-md border px-3 py-1.5 text-xs">Research roles</Link>
+          <div className="min-w-0 flex-1"><div className="truncate font-semibold">{firm.name}</div><div className="truncate text-xs text-muted-foreground">{[firm.provider, firm.town, tags.join(' · ')].filter(Boolean).join(' · ')}</div></div>
+          {url && <a href={url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs">{tx("Open job board")}<ExternalLink className="h-3 w-3" /></a>}
+          {!isEdu && <Link {...companyLink(firm.name, cleanDomain(firm.website || url) || undefined)} className="rounded-md border px-3 py-1.5 text-xs">Research roles</Link>}
           <Button aria-label="Close" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full border"><X className="h-4 w-4" /></Button>
         </header>
         <div className="grid min-h-0 flex-1 lg:grid-cols-[1fr_300px]">
           <div className="relative min-h-[50vh] overflow-y-auto bg-muted/30">
-            {!url ? <p className="p-6 text-sm text-muted-foreground">Add a careers page link on the right to see the job board here.</p>
+            {!url ? <p className="p-6 text-sm text-muted-foreground">{tx("Add a careers page link on the right to see the job board here.")}</p>
               : firm.embeddable === 'no' ? (
                 <div className="mx-auto max-w-2xl p-6">
-                  <p className="text-sm">{cleanDomain(url)} doesn't allow its page to be shown inside other sites, so here are its listings as read from the job board. <a href={url} target="_blank" rel="noreferrer" className="underline">Open the job board</a> to apply.</p>
+                  <p className="text-sm">{cleanDomain(url)} doesn't allow its page to be shown inside other sites, so {isEdu ? 'here is what was read from it' : 'here are its listings as read from the job board'}. <a href={url} target="_blank" rel="noreferrer" className="underline">{tx("Open the job board")}</a> to apply.</p>
                   <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-                    {busy ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Reading the job board…</> : firm.checked_at && `Read ${new Date(firm.checked_at).toLocaleString()}`}
+                    {busy ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("Reading the job board…")}</> : firm.checked_at && `Read ${new Date(firm.checked_at).toLocaleString()}`}
                     {!busy && <Button onClick={readList} className="flex items-center gap-1 rounded-md border px-2 py-1"><RefreshCw className="h-3 w-3" />Read again</Button>}
                   </div>
                   {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
@@ -278,11 +280,11 @@ function FirmView({ firm, onClose, onPatch, onRemove }: { firm: Firm; onClose: (
                     ))}
                   </ul>
                 </div>
-              ) : <iframe title={`${firm.name} job board`} src={/\.pdf($|[?#])/i.test(url) ? pdfEmbedUrl(url) : url} className="absolute inset-0 h-full w-full border-0 bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" />}
+              ) : <iframe title={`${firm.name} ${isEdu ? 'page' : 'job board'}`} src={/\.pdf($|[?#])/i.test(url) ? pdfEmbedUrl(url) : url} className="absolute inset-0 h-full w-full border-0 bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" />}
           </div>
           <aside className="space-y-3 overflow-y-auto border-l p-4">
             <h2 className="font-semibold">Details</h2>
-            <label className="block text-xs text-muted-foreground">Job board link<input defaultValue={firm.careers_url ?? ''} onBlur={(e) => e.target.value !== (firm.careers_url ?? '') && save({ careers_url: e.target.value || null, checked_at: null, embeddable: '', vacancies: [], vacancy_note: '' })} className={`${field} mt-1`} /></label>
+            <label className="block text-xs text-muted-foreground">{tx("Job board link")}<input defaultValue={firm.careers_url ?? ''} onBlur={(e) => e.target.value !== (firm.careers_url ?? '') && save({ careers_url: e.target.value || null, checked_at: null, embeddable: '', vacancies: [], vacancy_note: '' })} className={`${field} mt-1`} /></label>
             <label className="block text-xs text-muted-foreground">Website<input defaultValue={firm.website ?? ''} onBlur={(e) => e.target.value !== (firm.website ?? '') && save({ website: e.target.value || null })} className={`${field} mt-1`} /></label>
             <label className="block text-xs text-muted-foreground">Location<input defaultValue={firm.town} onBlur={(e) => e.target.value !== firm.town && save({ town: e.target.value })} className={`${field} mt-1`} /></label>
             <fieldset className="text-xs text-muted-foreground">
@@ -307,24 +309,26 @@ type AppRow = { id: string; Position: string | null; Status: string | null; 'Clo
 /** Adds a row to the Application tracker for this firm, and lists the ones already there. */
 function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
   const [apps, setApps] = useState<AppRow[]>([]);
-  const [role, setRole] = useState('');
+  // Education: the shortlisted course is what is applied for, at its university; careers: the role is typed in.
+  const company = isEdu ? firm.provider || firm.name : firm.name;
+  const [role, setRole] = useState(isEdu ? firm.name : '');
   const [closing, setClosing] = useState('');
   const [status, setStatus] = useState('Applying');
   const [applied, setApplied] = useState('');
   const [msg, setMsg] = useState('');
   useEffect(() => {
-    supabase.from('applications').select('id,Position,Status,Closing Date,date').eq('Company', firm.name).then(({ data }) => setApps((data as unknown as AppRow[]) || []));
-  }, [firm.name]);
+    supabase.from('applications').select('id,Position,Status,Closing Date,date').eq('Company', company).then(({ data }) => setApps((data as unknown as AppRow[]) || []));
+  }, [company]);
   async function add(e: React.FormEvent) {
     e.preventDefault();
     const today = new Date().toISOString().slice(0, 10);
     const { data, error } = await supabase.from('applications').insert({
-      Company: firm.name, Position: role.trim(), Location: firm.town, Status: status, 'Link(s)': url,
+      Company: company, Position: role.trim(), Location: firm.town, Status: status, 'Link(s)': url,
       'Closing Date': closing || null, date: applied || (status === 'Applying' ? null : today),
     }).select('id,Position,Status,Closing Date,date').single();
     if (error || !data) { setMsg('Could not add. Please retry.'); return; }
     setApps((a) => [...a, data as unknown as AppRow]);
-    setRole(''); setClosing(''); setApplied(''); setStatus('Applying');
+    setRole(isEdu ? firm.name : ''); setClosing(''); setApplied(''); setStatus('Applying');
     setMsg('Added to your application tracker.');
     setTimeout(() => setMsg(''), 2500);
   }
@@ -335,19 +339,19 @@ function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
   const field = 'w-full rounded-md border bg-background/70 px-2 py-1.5 text-sm outline-none';
   return (
     <section className="rounded-lg border p-3">
-      <h3 className="text-sm font-semibold">Apply for position</h3>
+      <h3 className="text-sm font-semibold">{tx("Apply for position")}</h3>
       {apps.length > 0 && (
         <ul className="mt-2 space-y-1">
           {apps.map((a) => (
             <li key={a.id} className="flex items-center gap-2 text-xs">
-              <span className="min-w-0 flex-1 truncate" title={a.Position ?? ''}>{a.Position || 'Untitled role'}{a['Closing Date'] && <span className="text-muted-foreground"> · closes {a['Closing Date'].slice(0, 10)}</span>}</span>
+              <span className="min-w-0 flex-1 truncate" title={a.Position ?? ''}>{a.Position || tx("Untitled role")}{a['Closing Date'] && <span className="text-muted-foreground"> · closes {a['Closing Date'].slice(0, 10)}</span>}</span>
               <select aria-label={`Status for ${a.Position ?? 'role'}`} value={a.Status ?? ''} onChange={(e) => update(a.id, { Status: e.target.value, ...(e.target.value === 'Applied' && !a.date ? { date: new Date().toISOString().slice(0, 10) } : {}) })} className="rounded border bg-background px-1 py-0.5">{APPLY_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
             </li>
           ))}
         </ul>
       )}
       <form onSubmit={add} className="mt-2 space-y-2">
-        <input required aria-label="Role name" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Role name" className={field} />
+        <input required aria-label={tx("Role name")} value={role} onChange={(e) => setRole(e.target.value)} placeholder={tx("Role name")} className={field} />
         <label className="block text-xs text-muted-foreground">Application deadline<input type="date" value={closing} onChange={(e) => setClosing(e.target.value)} className={`${field} mt-1`} /></label>
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-xs text-muted-foreground">Status<select value={status} onChange={(e) => setStatus(e.target.value)} className={`${field} mt-1`}>{APPLY_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
@@ -363,26 +367,28 @@ function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
 function AddFirm({ onClose, onAdded }: { onClose: () => void; onAdded: (f: Firm) => void }) {
   const [name, setName] = useState('');
   const [careers, setCareers] = useState('');
+  const [provider, setProvider] = useState('');
   const [town, setTown] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [error, setError] = useState('');
   const toDirectory = useServerFn(addShortlistToDirectory);
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^https?:\/\//.test(careers)) { setError('Paste the full job board link, starting with https://'); return; }
+    if (!/^https?:\/\//.test(careers)) { setError(tx("Paste the full job board link, starting with https://")); return; }
     const website = (() => { try { return new URL(careers).origin; } catch { return null; } })();
-    const { data, error: err } = await supabase.from('shortlist').insert({ name: name.trim(), company_number: `manual-${slug(name)}`, careers_url: careers.trim(), website, town: town.trim(), tags: tags.join(', ') }).select('*').single();
-    if (err || !data) { setError(err?.code === '23505' ? 'That firm is already on your shortlist.' : 'Could not add. Please retry.'); return; }
+    const { data, error: err } = await supabase.from('shortlist').insert({ name: name.trim(), company_number: `manual-${slug(`${name} ${provider}`)}`, provider: provider.trim(), careers_url: careers.trim(), website, town: town.trim(), tags: tags.join(', ') }).select('*').single();
+    if (err || !data) { setError(err?.code === '23505' ? tx("That firm is already on your shortlist.") : 'Could not add. Please retry.'); return; }
     onAdded(data as unknown as Firm);
     void toDirectory({ data: { id: String((data as { id: string }).id) } }).catch(() => null); // also into Discover
   }
   const field = 'w-full rounded-md border bg-background/70 px-3 py-2 text-sm outline-none';
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-foreground/30 p-4" onClick={onClose}>
-      <form role="dialog" aria-modal="true" aria-label="Add a firm" onSubmit={add} onClick={(e) => e.stopPropagation()} className="w-full max-w-md space-y-3 rounded-xl bg-background p-5 shadow-2xl">
-        <h2 className="text-lg font-semibold">Add a firm</h2>
-        <input required aria-label="Firm name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Firm or organisation name" className={field} />
-        <input required aria-label="Job board link" value={careers} onChange={(e) => setCareers(e.target.value)} placeholder="Job board / vacancies page link (https://…)" className={field} />
+      <form role="dialog" aria-modal="true" aria-label={tx("Add a firm")} onSubmit={add} onClick={(e) => e.stopPropagation()} className="w-full max-w-md space-y-3 rounded-xl bg-background p-5 shadow-2xl">
+        <h2 className="text-lg font-semibold">{tx("Add a firm")}</h2>
+        <input required aria-label={tx("Firm name")} value={name} onChange={(e) => setName(e.target.value)} placeholder={tx("Firm or organisation name")} className={field} />
+        <input required aria-label={tx("Job board link")} value={careers} onChange={(e) => setCareers(e.target.value)} placeholder={tx("Job board / vacancies page link (https://…)")} className={field} />
+        {isEdu && <input aria-label="University or provider" value={provider} onChange={(e) => setProvider(e.target.value)} placeholder="University or provider" className={field} />}
         <input aria-label="Location" value={town} onChange={(e) => setTown(e.target.value)} placeholder="Location" className={field} />
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">{SECTORS.map((s) => <label key={s} className="flex items-center gap-1"><input type="checkbox" checked={tags.includes(s)} onChange={() => setTags(tags.includes(s) ? tags.filter((x) => x !== s) : [...tags, s])} />{s}</label>)}</div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

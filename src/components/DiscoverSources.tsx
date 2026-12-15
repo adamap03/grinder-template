@@ -1,8 +1,10 @@
+import { isEdu, tx } from '@/lib/variant.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useServerFn } from '@tanstack/react-start';
 import { ExternalLink, Library, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/Button';
+import { DEFAULT_SECTOR } from '@/lib/sectors';
 import { crawlDirectories } from '@/lib/firms.functions';
 
 type Crawl = Extract<Awaited<ReturnType<typeof crawlDirectories>>, { ok: true }>['status'];
@@ -17,7 +19,7 @@ export function describeCrawl(s: Crawl): string {
   if (s.running) return `Working · ${s.step || 'starting'}`;
   if (!s.finished_at) return '';
   const problems = s.errors.length ? ` · ${n(s.errors.length, 'problem')}: ${s.errors.at(-1)}` : '';
-  return `Last read ${new Date(s.finished_at).toLocaleString()} · ${n(s.added, 'new firm')} · ${n(s.careers, 'careers page')} found${problems}`;
+  return `Last read ${new Date(s.finished_at).toLocaleString()} · ${isEdu ? `${s.added} new` : `${n(s.added, 'new firm')} · ${n(s.careers, 'careers page')} found`}${problems}`;
 }
 
 export function DiscoverSources({ signedIn, sector, label, istructe = false }: { signedIn: boolean; sector: string; label: string; istructe?: boolean }) {
@@ -43,7 +45,7 @@ export function DiscoverSources({ signedIn, sector, label, istructe = false }: {
 
   async function load() {
     const r = await supabase.from('discover_sources').select('id,name,url,description,sector').order('created_at', { ascending: true });
-    setRows(((r.data ?? []) as Source[]).filter((s) => (s.sector || 'engineering') === sector));
+    setRows(((r.data ?? []) as Source[]).filter((s) => (s.sector || DEFAULT_SECTOR) === sector));
   }
   // Loaded when the pop-up opens, so eight sector buttons don't each query on page load.
 
@@ -72,7 +74,7 @@ export function DiscoverSources({ signedIn, sector, label, istructe = false }: {
           <Button type="button" aria-label="Close" onClick={() => dialog.current?.close()} className="p-1 text-muted-foreground"><X className="h-4 w-4" /></Button>
         </div>
         <div className="max-h-[70vh] overflow-y-auto px-5 py-4 text-sm">
-          <p className="text-muted-foreground">Directories Discover reads {label.toLowerCase()} firms from.</p>
+          <p className="text-muted-foreground">{isEdu ? `Pages Discover reads ${label.toLowerCase()} from: a university's course list, a funder's calls, a scholarship page.` : `Directories Discover reads ${label.toLowerCase()} firms from.`}</p>
           <ul className="mt-3 space-y-2">
             {rows.length === 0 && !(sector === 'engineering' && istructe) && <li className="text-xs text-muted-foreground">No sources yet. Add a directory below.</li>}
             {[...(sector === 'engineering' && istructe ? [BUILT_IN] : []), ...rows].map((s) => (
@@ -102,7 +104,7 @@ export function DiscoverSources({ signedIn, sector, label, istructe = false }: {
               <Button type="button" disabled={status.running} onClick={() => void poll(true)} className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-foreground disabled:opacity-60">
                 {status.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}Read {label.toLowerCase()} sources now
               </Button>
-              <span aria-live="polite">{describeCrawl(status) || 'Admin: reads this sector\'s sources again (only new firms are added) and finds their careers pages.'}</span>
+              <span aria-live="polite">{describeCrawl(status) || tx("Admin: reads this sector's sources again (only new firms are added) and finds their careers pages.")}</span>
             </div>
           )}
         </div>

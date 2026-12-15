@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { z } from 'zod';
 import { ResumeContentSchema } from './resume-model';
+import { isEdu } from './variant.ts';
 
 export const structureResume = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
@@ -59,7 +60,7 @@ export const improveResume = createServerFn({ method: 'POST' })
         for (const r of json.results || []) sources.push({ title: String(r.title), url: String(r.url), content: String(r.content).slice(0,2500) });
       }
       const { structuredAI } = await import('./resume-ai.server');
-      const instructions = `You are a Principal Technical Recruiter and Head of Talent at a tier-1 tech company / YC accelerator.
+      const instructions = `${isEdu ? 'You are an experienced UK postgraduate admissions tutor and scholarship panel member; read "recruiter" and "interview" below as admissions and offers.' : 'You are a Principal Technical Recruiter and Head of Talent at a tier-1 tech company / YC accelerator.'}
 You edit resume wording, structure, and curation to maximize candidate interview conversion.
 CRITICAL RULES:
 1. Never invent qualifications, dates, technologies, metrics or accomplishments. Strictly preserve real candidate facts.

@@ -11,6 +11,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { appConfig, isEdu } from "../lib/variant.ts";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
@@ -96,8 +97,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       // Installable as a desktop app (Chrome / Edge: Install Grinder).
-      { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "apple-touch-icon", href: "/app-icon-192.png" },
+      { rel: "manifest", href: isEdu ? "/app.webmanifest" : "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: isEdu ? "/app-icon-edu-192.png" : "/app-icon-192.png" },
     ],
   }),
   shellComponent: RootShell,
@@ -110,6 +111,8 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
+        {/* Which version this copy is (careers or education) and where the other one lives; read by src/lib/variant.ts. */}
+        <script dangerouslySetInnerHTML={{ __html: `window.__GRINDER__=${JSON.stringify(appConfig).replace(/</g, '\\u003c')}` }} />
         <HeadContent />
       </head>
       <body>

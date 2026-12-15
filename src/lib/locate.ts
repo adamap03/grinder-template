@@ -10,6 +10,26 @@ const get = async (url: string, headers: Record<string, string> = {}) => fetch(u
 const OSM_UA = { 'User-Agent': 'Grinder-locate/1.0 (personal job-search app)' };
 const nationOf = (text: string) => UK_NATIONS.find((n) => n.toLowerCase() === text.trim().toLowerCase().replace(/^the\s+/, '').replace(/,?\s*uk$/, '')) ?? null;
 
+/** Where a town outside the UK is (OpenStreetMap, at most one request a second). code = two-letter country code. */
+const abroad = new Map<string, Promise<{ lat: number; lng: number } | null>>();
+let lastAbroad: Promise<unknown> = Promise.resolve();
+export async function locateAbroad(town: string, code: string): Promise<{ lat: number | null; lng: number | null }> {
+  const key = `${code}|${town.trim().toLowerCase()}`;
+  if (!town.trim()) return { lat: null, lng: null };
+  if (!abroad.has(key)) {
+    const job = lastAbroad.then(async () => {
+      await new Promise((r) => setTimeout(r, 1100));
+      const osm = (await get(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=${code.toLowerCase()}&q=${encodeURIComponent(town)}`, OSM_UA))?.[0];
+      return osm ? { lat: Number(osm.lat), lng: Number(osm.lon) } : null;
+    }).catch(() => null);
+    lastAbroad = job;
+    abroad.set(key, job);
+  }
+  const at = await abroad.get(key)!;
+  if (!at) abroad.delete(key); // not found, or the service was busy: ask again next time
+  return at ?? { lat: null, lng: null };
+}
+
 export async function locate(input: { town?: string | null; postcode?: string | null; country?: string | null }): Promise<Loc> {
   const town = (input.town ?? '').trim();
   const country = (input.country ?? '').trim() || nationOf(town) || '';

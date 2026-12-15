@@ -108,7 +108,7 @@ const onPartner = (t: string) => t.startsWith('partner_') || (isEdu && isShared(
 
 // Education version: what its Notion tables and columns are called (the code uses the same keys in both versions).
 const EDU_TABLES: Record<string, { title: string; names?: Record<string, string> }> = {
-  directory_firms: { title: 'Courses and funding', names: { provider: 'University or provider', size: 'Details', work_type: 'Subject', sector: 'Type', deadline: 'Deadline', website: 'Course page', specialisms: 'Topics', town: 'Town' } },
+  directory_firms: { title: 'Courses and funding', names: { country: 'Country', qs_rank: 'QS world rank', qs_subject: 'QS subject rank', qs_source: 'QS source', tuition_eur: 'Tuition per year (EUR)', tuition: 'Tuition', funding: 'Funding', language: 'Language', deadline_note: 'Deadline note', confirmed: 'Fee and deadline confirmed', provider: 'University or provider', size: 'Details', work_type: 'Subject', sector: 'Type', deadline: 'Deadline', website: 'Course page', specialisms: 'Topics', town: 'Town' } },
   shortlist: { title: 'Shortlist', names: { provider: 'University or provider', deadline: 'Deadline', careers_url: 'Course page', vacancies: 'Openings', vacancy_count: 'Openings count', vacancy_note: 'Openings note' } },
   applications: { title: 'Applications', names: { Company: 'University or provider', Position: 'Course or grant', 'Salary Range': 'Fees or funding' } },
   cover_letters: { title: 'Personal statements' },
@@ -117,6 +117,11 @@ const EDU_TABLES: Record<string, { title: string; names?: Record<string, string>
 };
 // The other version's applications and shortlist, read only, so the profile is written from everything the person has done.
 if (PARTNER) for (const t of ['applications', 'shortlist']) TABLES[`partner_${t}`] = { ...TABLES[t]!, ...(isEdu ? {} : EDU_TABLES[t]) };
+if (isEdu) {
+  // What course research finds out about each course (src/lib/study-research.server.ts), and the saved research itself.
+  Object.assign(TABLES['directory_firms']!.cols, { country: 't', qs_rank: 'n?', qs_subject: 't', qs_source: 'u', tuition_eur: 'n?', tuition: 't', funding: 't', language: 't', deadline_note: 't', confirmed: 'b' });
+  TABLES['course_research'] = { title: 'Course research', cols: { title: 't', id: 't', user_id: 't', state: 't', constraints: 'j', overview: 'j', created_at: 't', updated_at: 't' }, key: ['id'], owner: true };
+}
 if (isEdu) for (const [t, e] of Object.entries(EDU_TABLES)) if (!isShared(t)) Object.assign(TABLES[t]!, e);
 // The one Profiles row holds each version's own Discover settings and check times side by side.
 if (isEdu && PARTNER) TABLES['profiles']!.names = Object.fromEntries(['discover', 'jobs_checked_at', 'jobs_unread', 'mail_checked_at'].map((c) => [c, `${c} (education)`]));

@@ -6,6 +6,9 @@ import { Building2, ExternalLink, Globe, Loader2, Search, Sparkles, Star } from 
 import { Shell } from '@/components/Shell';
 import { Button } from '@/components/Button';
 import { RegionMap } from '@/components/RegionMap';
+import { WorldMap } from '@/components/WorldMap';
+import { FEES, numOrNull, RANKS, StudyResearch } from '@/components/StudyResearch';
+import { placeLabel } from '@/lib/places.ts';
 import { DiscoverSources, describeCrawl } from '@/components/DiscoverSources';
 import { RecentJobs } from '@/components/RecentJobs';
 import { firmKey, hostOf } from '@/lib/firm-key';
@@ -20,7 +23,7 @@ export const Route = createFileRoute('/')({
   component: DiscoverPage,
 });
 
-type Settings = { nationwide?: boolean; sizes: string[]; sectors: string[]; focus: string; region: string; keywords: string[]; also?: string[]; exclude?: string[]; summary?: string };
+type Settings = { nationwide?: boolean; sizes: string[]; sectors: string[]; focus: string; region: string; keywords: string[]; also?: string[]; exclude?: string[]; summary?: string; maxRank?: number | null; maxFee?: number | null };
 type Res = Awaited<ReturnType<typeof findFirms>>;
 type FirmRow = Res['firms'][number];
 type Lookup = { website: string | null; careers_url: string | null; summary: string };
@@ -47,7 +50,7 @@ function DiscoverPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [focusDraft, setFocusDraft] = useState('');
   const [tier, setTier] = useState<'' | '1' | '2' | '3' | '4' | 'none'>('');
-  const [sort, setSort] = useState<'notable' | 'size' | 'name'>('notable');
+  const [sort, setSort] = useState<'notable' | 'size' | 'name' | 'cheap' | 'rank'>(isEdu ? 'cheap' : 'notable');
   const [page, setPage] = useState(1);
   const [res, setRes] = useState<Res | null>(null);
   const [loading, setLoading] = useState(true);
@@ -97,7 +100,7 @@ function DiscoverPage() {
         ]);
         const d = p.data?.['discover'] as Partial<Settings> | undefined;
         const has = (list: { key: string }[], v: string[] | undefined) => (v ?? []).filter((x) => list.some((o2) => o2.key === x));
-        if (d) s = { nationwide: !!d.nationwide, sizes: has(o.sizes, d.sizes), sectors: has(o.sectors, d.sectors), focus: d.focus ?? '', region: d.region ?? '', keywords: d.keywords ?? [], also: d.also ?? [], exclude: d.exclude ?? [], ...(d.summary ? { summary: d.summary } : {}) };
+        if (d) s = { nationwide: !!d.nationwide, sizes: has(o.sizes, d.sizes), sectors: has(o.sectors, d.sectors), focus: d.focus ?? '', region: d.region ?? '', maxRank: d.maxRank ?? null, maxFee: d.maxFee ?? null, keywords: d.keywords ?? [], also: d.also ?? [], exclude: d.exclude ?? [], ...(d.summary ? { summary: d.summary } : {}) };
         if (sl.data) setSavedRows(sl.data as unknown as SavedRow[]);
         if (ff.data) setFits(Object.fromEntries(ff.data.map((x) => [String(x['company_number']), { tier: Number(x['tier']), score: x['score'] == null ? null : Number(x['score']), reason: String(x['reason'] ?? '') }])));
       }
@@ -189,7 +192,14 @@ function DiscoverPage() {
   const pages = res ? Math.max(1, Math.ceil(res.total / 50)) : 1;
   const ctl = 'h-10 rounded-lg bg-glass-strong px-3 text-sm outline-none';
   const tierCounts = useMemo(() => [1, 2, 3, 4].map((t) => Object.values(fits).filter((f) => f.tier === t).length), [fits]);
-  const regionLabel = opts?.regions.find((r) => r.key === settings?.region)?.label;
+  const areaName = (k: string) => opts?.regions.find((r) => r.key === k)?.label ?? '';
+  const regionLabel = isEdu ? placeLabel(settings?.region ?? '', areaName) : areaName(settings?.region ?? '');
+  // Course research saved something: load the list and its ratings again.
+  async function reloadFound() {
+    const ff = await supabase.from('firm_fit').select('company_number,tier,score,reason');
+    if (ff.data) setFits(Object.fromEntries(ff.data.map((x) => [String(x['company_number']), { tier: Number(x['tier']), score: x['score'] == null ? null : Number(x['score']), reason: String(x['reason'] ?? '') }])));
+    setSettings((s) => (s ? { ...s } : s));
+  }
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
   return (
@@ -200,13 +210,14 @@ function DiscoverPage() {
       </section>
 
       {settings && opts && (
-        <section className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,380px)_1fr]">
+        <section className={`mt-6 grid gap-6 ${isEdu ? 'lg:grid-cols-[minmax(0,480px)_1fr]' : 'lg:grid-cols-[minmax(0,380px)_1fr]'}`}>
           <div className="space-y-4">
             <div className="relative rounded-lg glass p-4">
-              <Button type="button" aria-pressed={!!settings.nationwide} onClick={() => update({ nationwide: !settings.nationwide })} title={tx("Show only firms with offices across the UK (UK-wide)")} className={`absolute left-3 top-3 z-10 rounded-full px-3 py-1 text-xs font-medium ${settings.nationwide ? 'bg-primary text-primary-foreground' : 'border bg-background/80'}`}>{tx("Nationwide companies")}</Button>
+              <Button type="button" aria-pressed={!!settings.nationwide} onClick={() => update({ nationwide: !settings.nationwide })} title={tx("Show only firms with offices across the UK (UK-wide)")} className={`${isEdu ? 'mb-3' : 'absolute left-3 top-3 z-10'} rounded-full px-3 py-1 text-xs font-medium ${settings.nationwide ? 'bg-primary text-primary-foreground' : 'border bg-background/80'}`}>{tx("Nationwide companies")}</Button>
+              {isEdu ? <WorldMap regions={opts.regions} counts={res?.counts ?? {}} towns={res?.towns ?? []} selected={settings.region} onSelect={(region) => update({ region })} /> : <>
               <RegionMap regions={opts.regions} counts={res?.counts ?? {}} selected={settings.region} onSelect={(region) => update({ region })} />
-              <p className="mt-1 text-center text-xs text-muted-foreground">{settings.region ? `Showing ${regionLabel}. Click it again for the whole UK.` : 'Click an area to explore it.'}</p>
-              <p className="mt-3 border-t border-border/50 pt-3 text-xs text-muted-foreground">{isEdu ? "Courses and funding come from the pages added under each type's Sources. Funding not tied to a place, and online courses, are in the list but not on the map" : "Firms come from the directories added under each sector's Sources"}{opts.istructe ? <>, including <a href="https://www.findanengineer.com/" target="_blank" rel="noreferrer" className="underline">IStructE Find an Engineer</a> (used with permission)</> : ''}.</p>
+              <p className="mt-1 text-center text-xs text-muted-foreground">{settings.region ? `Showing ${regionLabel}. Click it again for the whole UK.` : 'Click an area to explore it.'}</p></>}
+              <p className="mt-3 border-t border-border/50 pt-3 text-xs text-muted-foreground">{isEdu ? "Courses and funding come from AI research and from the pages added under each type's Sources. Funding not tied to a place, and online courses, are in the list but not on the map" : "Firms come from the directories added under each sector's Sources"}{opts.istructe ? <>, including <a href="https://www.findanengineer.com/" target="_blank" rel="noreferrer" className="underline">IStructE Find an Engineer</a> (used with permission)</> : ''}.</p>
             </div>
           </div>
 
@@ -226,11 +237,17 @@ function DiscoverPage() {
                 <option value="none">Not rated yet</option>
               </select>
               <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className={ctl}>
+                {isEdu && <><option value="cheap">Cheapest first</option><option value="rank">Best QS rank first</option></>}
                 <option value="notable">{tx("Notable first")}</option><option value="size">{tx("Biggest first")}</option><option value="name">A–Z</option>
               </select>
+              {isEdu && <>
+                <select aria-label="Tuition" value={settings.maxFee == null ? '' : String(settings.maxFee)} onChange={(e) => update({ maxFee: numOrNull(e.target.value) })} className={ctl}>{FEES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                <select aria-label="QS rank" value={settings.maxRank == null ? '' : String(settings.maxRank)} onChange={(e) => update({ maxRank: numOrNull(e.target.value) })} className={ctl}>{RANKS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+              </>}
               {uid && res && res.firms.some((f) => !fits[f.number]) && !rating && <Button onClick={() => rate(res.firms)} className="flex items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"><Sparkles className="h-4 w-4" />Rate these</Button>}
               {rating && <Button onClick={() => { stop.current = true; }} className="flex items-center gap-2 rounded-lg border px-4 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Rating {rating.done}/{rating.total} · stop</Button>}
             </div>
+              {isEdu && uid && <StudyResearch types={opts.sectors} place={settings.region} onPlace={(region) => update({ region })} onFound={() => void reloadFound()} />}
               <details className="mt-2 rounded-lg glass px-3 py-2 text-sm">
                 <summary className="cursor-pointer font-medium">{tx("Size and sector")}</summary>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -257,7 +274,7 @@ function DiscoverPage() {
                 {settings.keywords.length > 0 && <> · <button type="button" onClick={() => update({ keywords: [] })} className="underline">drop the search words</button></>}
               </p>
             )}
-            <p className="mt-3 text-xs text-muted-foreground">{loading ? 'Loading…' : res?.error ?? `${(res?.total ?? 0).toLocaleString()} ${isEdu ? 'courses and grants' : 'firms'}${regionLabel ? ` in ${regionLabel}` : ' across the UK'}${(res?.total ?? 0) > 50 ? ` · ${(page - 1) * 50 + 1}–${Math.min(page * 50, res?.total ?? 0)}` : ''}`}{!uid && tx(" · sign in to rate and shortlist firms")}</p>
+            <p className="mt-3 text-xs text-muted-foreground">{loading ? 'Loading…' : res?.error ?? `${(res?.total ?? 0).toLocaleString()} ${isEdu ? 'courses and grants' : 'firms'}${regionLabel ? ` in ${regionLabel}` : isEdu ? '' : ' across the UK'}${(res?.total ?? 0) > 50 ? ` · ${(page - 1) * 50 + 1}–${Math.min(page * 50, res?.total ?? 0)}` : ''}`}{!uid && tx(" · sign in to rate and shortlist firms")}{!!res?.unknown && ` · ${res.unknown} more left out because their ${[settings.maxFee != null && 'tuition', settings.maxRank != null && 'QS rank'].filter(Boolean).join(' or ')} isn't known`}</p>
             <ul className="mt-3 space-y-2">
               {res?.firms.map((f) => {
                 const l = info[f.number];
@@ -268,8 +285,18 @@ function DiscoverPage() {
                       {fit ? <span title={BANDS[fit.tier]?.name} className={`mt-0.5 grid h-7 min-w-7 shrink-0 place-items-center rounded-full px-1 text-xs font-semibold ${BANDS[fit.tier]?.style ?? ''}`}>{fit.score ?? '?'}</span> : <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />}
                       <div className="min-w-0 flex-1">
                         <div className="font-medium">{f.name}</div>
-                        <div className="text-xs text-muted-foreground">{[f.provider, f.town, f.size, f.source !== 'IStructE Find an Engineer' ? f.source : ''].filter(Boolean).join(' · ')}</div>
+                        <div className="text-xs text-muted-foreground">{[f.provider, f.town, f.nationName, f.size, f.source !== 'IStructE Find an Engineer' ? f.source : ''].filter(Boolean).join(' · ')}</div>
                         {f.deadline && <div className={`mt-1 text-xs font-medium ${f.closed ? 'text-muted-foreground line-through' : ''}`}>{f.closed ? 'Closed' : 'Apply by'} {new Date(`${f.deadline}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</div>}
+                        {isEdu && f.deadline_note && <div className="mt-0.5 text-xs text-muted-foreground">{f.deadline ? '' : 'Deadline: '}{f.deadline_note}</div>}
+                        {isEdu && (f.tuition || f.funding || f.qs_rank != null || f.qs_subject || f.language) && (
+                          <dl className="mt-2 grid gap-1 text-xs [&_dt]:inline [&_dt]:font-medium [&_dd]:inline [&_dd]:text-muted-foreground">
+                            {f.tuition && <div><dt>Tuition: </dt><dd>{f.tuition}</dd></div>}
+                            {f.funding && <div><dt>Funding: </dt><dd>{f.funding}</dd></div>}
+                            {(f.qs_rank != null || f.qs_subject) && <div><dt>QS: </dt><dd>{[f.qs_rank != null ? `world ${f.qs_rank}` : '', f.qs_subject].filter(Boolean).join(' · ')}{/^https?:/.test(f.qs_source) && <> · <a href={f.qs_source} target="_blank" rel="noreferrer" className="underline">source</a></>}</dd></div>}
+                            {f.language && <div><dt>Taught in: </dt><dd>{f.language}</dd></div>}
+                          </dl>
+                        )}
+                        {f.researched && !f.confirmed && <div className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">Fee or deadline not confirmed on an official page. Check it before relying on it.</div>}
                         <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
                           {f.offices > 1 && <button type="button" aria-expanded={openOffices === f.number} onClick={() => setOpenOffices((o) => (o === f.number ? null : f.number))} className="whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary hover:bg-primary/20">UK-wide · {f.offices} offices {openOffices === f.number ? '▴' : '▾'}</button>}
                         </div>
@@ -288,7 +315,7 @@ function DiscoverPage() {
                         {uid && !fit && (!!f.website || (l && typeof l === 'object')) && l !== 'loading' && <Button onClick={() => rate([f])} disabled={!!rating} className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs"><Sparkles className="h-3.5 w-3.5" />Rate fit</Button>}
                         {/* The firm's own site; for an IStructE listing without one saved, its Visit Website redirect gets there. */}
                         {(f.website || /findanengineer\.com\/listings\//.test(f.listing_url)) && <a href={f.website || `${f.listing_url}/visit-website`} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"><Globe className="h-3.5 w-3.5" />{tx("Visit website")}</a>}
-                        <a href={f.listing_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs">{tx("Directory listing")}<ExternalLink className="h-3 w-3" /></a>
+                        {f.listing_url !== f.website && <a href={f.listing_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs">{tx("Directory listing")}<ExternalLink className="h-3 w-3" /></a>}
                         {uid && (() => { const on = !!savedRowOf(f); return <Button onClick={() => toggleSave(f)} aria-pressed={on} title={on ? 'Already on your Shortlist (click to remove)' : 'Add to your Shortlist'} className={`flex items-center gap-1 rounded-md px-3 py-1.5 text-xs ${on ? 'bg-primary text-primary-foreground' : 'border'}`}><Star className={`h-3.5 w-3.5 ${on ? 'fill-current' : ''}`} />{on ? 'Shortlisted' : 'Shortlist'}</Button>; })()}
                       </div>
                       {f.careers_url && <a href={f.careers_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs">{tx("Careers page")}<ExternalLink className="h-3 w-3" /></a>}

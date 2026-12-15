@@ -5,7 +5,7 @@ import { isSectorKey } from './sectors';
 
 const SettingsInput = z.object({
   nationwide: z.boolean().optional(), sizes: z.array(z.string()).optional(), sectors: z.array(z.string()).optional(),
-  focus: z.string().optional(), region: z.string().optional(), keywords: z.array(z.string()).optional(), also: z.array(z.string()).optional(), exclude: z.array(z.string()).optional(),
+  focus: z.string().optional(), region: z.string().optional(), maxRank: z.number().nullable().optional(), maxFee: z.number().nullable().optional(), keywords: z.array(z.string()).optional(), also: z.array(z.string()).optional(), exclude: z.array(z.string()).optional(),
 });
 // Firm ids are directory listing slugs (e.g. "fairhurst", "my-source--some-firm").
 const FirmId = z.string().regex(/^[a-z0-9-]{1,140}$/);
@@ -13,7 +13,7 @@ const FirmId = z.string().regex(/^[a-z0-9-]{1,140}$/);
 export const findFirms = createServerFn({ method: 'POST' })
   .inputValidator((d) => z.object({
     settings: SettingsInput, only: z.array(z.string().max(140)).max(20000).optional(), except: z.array(z.string().max(140)).max(20000).optional(),
-    sort: z.enum(['notable', 'size', 'name']).optional(), page: z.number().int().min(1).max(5000).optional(),
+    sort: z.enum(['notable', 'size', 'name', 'cheap', 'rank']).optional(), page: z.number().int().min(1).max(5000).optional(),
   }).parse(d))
   .handler(async ({ data }) => {
     const f = await import('./firms.server');

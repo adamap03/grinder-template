@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { claudeObject, extractAllPages, fetchPage } from './claude.server';
 import { careersPageOf } from './careers.server';
 import { firmKey as nameKey, hostOf } from './firm-key';
-import { locate } from './locate';
+import { locate, locateAbroad } from './locate';
+import { countryName, isCountry } from './places.ts';
 import { DEFAULT_SECTOR, OTHER_SECTOR, SECTORS, SUBJECT_LIST, isSectorKey, sectorKeyOf, type SectorKey } from './sectors';
 import { isEdu } from './variant.ts';
 import { supabaseAdmin } from '@/integrations/supabase/client.server';
@@ -17,13 +18,15 @@ export type DirFirm = {
   description: string; address: string; town: string; postcode: string; nation: string; lat: number | null; lng: number | null;
   size: string; specialisms: string; work_type: string; sector: string; crawled_at: string;
   provider?: string; deadline?: string; // education version: the university or funder, and YYYY-MM-DD
+  // Education version: two-letter country code, and what course research found (study-research.server.ts).
+  country?: string; qs_rank?: number | null; qs_subject?: string; qs_source?: string | null; tuition_eur?: number | null; tuition?: string; funding?: string; language?: string; deadline_note?: string; confirmed?: boolean;
 };
 
 const FAE = 'https://www.findanengineer.com';
 const UA = { 'User-Agent': 'Grinder-directory-reader/1.0 (job-search app; reads the IStructE directory with permission)' };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/g, "'").replace(/&nbsp;/g, ' ').trim();
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 /** The built-in IStructE Find an Engineer source, only when ISTRUCTE_DIRECTORY=on (needs IStructE's permission). */
 export const istructeEnabled = () => !isEdu && process.env['ISTRUCTE_DIRECTORY'] === 'on';
 /** The sector a stored firm or source belongs to (rows from before sectors existed are engineering). */
@@ -141,6 +144,7 @@ const ListedCourses = z.object({
     provider: z.string().describe('The university, college, trust or funder offering it. When the whole page belongs to one provider, that provider'),
     link: z.string().describe('The full link to its own page if the page gives one, else empty'),
     town: z.string().describe('Town or city where it is taught, or where the provider is when well known (e.g. Glasgow for the University of Strathclyde); "Online" for distance learning; empty for funding not tied to a place'),
+    country: z.string().describe('Two-letter ISO code of the country it is taught in, or that the funding is for (GB for the UK); empty when not tied to a country'),
     subject: z.enum(SUBJECT_LIST.map((s) => s.key) as [string, ...string[]]).describe(`The closest subject: ${SUBJECT_LIST.map((s) => `${s.key} = ${s.label}`).join('; ')}. Use misc when none fits or it is open to any subject`),
     details: z.string().describe('Length, study mode, fees, or how much a grant pays, as short text (e.g. "1 year full-time · £12,500"). Only what the page says, else empty'),
     deadline: z.string().describe('Application deadline as YYYY-MM-DD if the page gives a full date, else empty'),
@@ -148,6 +152,17 @@ const ListedCourses = z.object({
     description: z.string().describe('One or two sentences from the page'),
   })).describe('Every course, programme, studentship, scholarship, bursary or grant listed on the page, once each. Not navigation, adverts, news, or articles about studying.'),
 });
+/** A course's place: UK towns through postcodes.io, others through OpenStreetMap, never a same-named UK town. */
+export async function placeOf(town: string, code: string): Promise<Pick<DirFirm, 'town' | 'postcode' | 'nation' | 'lat' | 'lng' | 'country'>> {
+  const c = code.trim().toUpperCase(), country = isCountry(c) ? c : '';
+  const none = { postcode: '', nation: country && country !== 'GB' ? countryName(country) : '', lat: null, lng: null, country };
+  if (/online|distance/i.test(town)) return { town: 'Online', ...none };
+  if (!town.trim()) return { town: '', ...none };
+  if (country && country !== 'GB') return { ...none, town: town.trim(), ...(await locateAbroad(town, country)) };
+  const uk = await locate({ town });
+  return { ...uk, country: country || (uk.nation ? 'GB' : '') };
+}
+
 async function readCourses(run: Run, src: { name: string; url: string; sector: SectorKey }) {
   run.step = `reading ${src.name}`;
   run.total++;
@@ -160,11 +175,10 @@ async function readCourses(run: Run, src: { name: string; url: string; sector: S
     const id = `${slug(src.name).slice(0, 30)}--${slug(`${c.name} ${c.provider}`)}`;
     const mine = known.find((k) => k.id === id) ?? known.find((k) => k.source === src.name && courseKey(k.name, k.provider ?? '') === courseKey(c.name, c.provider));
     if (!mine && alreadyListed(known, id, c.name, '', c.provider)) continue;
-    const online = /online|distance/i.test(c.town);
-    const loc = online || !c.town ? { town: online ? 'Online' : '', postcode: '', nation: '', lat: null, lng: null } : await locate({ town: c.town });
+    const place = await placeOf(c.town, c.country);
     const row: DirFirm = {
       id: mine?.id ?? id, name: mine?.name || c.name, provider: c.provider, source: src.name, listing_url: src.url, website: /^https?:\/\//.test(c.link) ? c.link : '', careers_url: '',
-      email: '', phone: '', contact: '', description: c.description, address: '', ...loc, size: c.details, specialisms: c.topics, work_type: c.subject,
+      email: '', phone: '', contact: '', description: c.description, address: '', ...place, size: c.details, specialisms: c.topics, work_type: c.subject,
       deadline: /^\d{4}-\d{2}-\d{2}$/.test(c.deadline) ? c.deadline : '', sector: src.sector, crawled_at: new Date().toISOString(),
     };
     await save(run, row, mine);

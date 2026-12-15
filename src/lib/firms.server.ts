@@ -10,6 +10,7 @@ import { firmKey } from './firm-key';
 import { embeddedJobs } from './embedded-jobs';
 import { DEFAULT_SECTOR, SECTORS, SECTOR_KEYS, SUBJECTS, isSectorKey, type SectorKey, type SubjectKey } from './sectors';
 import { isEdu } from './variant.ts';
+import { keysFor } from './places.ts';
 export { careersPageOf, guessCareers } from './careers.server';
 export { SECTORS };
 
@@ -17,6 +18,9 @@ export { SECTORS };
 // one per office) are merged; the firm then counts in every map area it has an office in and is tagged UK-wide.
 export type Office = { town: string; postcode: string; address: string; listing_url: string; region: string };
 export type Firm = DirFirm & { specs: string[]; offices: number; regions: Region[]; officeList: Office[] };
+
+/** Courses found by course research rather than read from a source page. */
+export const RESEARCH_SOURCE = 'Course research';
 
 let _cache: { at: number; firms: Firm[] } | null = null;
 async function firms(): Promise<Firm[]> {
@@ -78,7 +82,8 @@ export type Region = keyof typeof REGIONS;
 
 const SCOT_NORTH = new Set(['AB', 'DD', 'IV', 'KW', 'HS', 'ZE', 'PH']);
 const SCOT_SOUTH = new Set(['TD', 'DG', 'KA']);
-export function regionOf(f: Pick<Firm, 'postcode' | 'nation' | 'lat' | 'lng'>): Region | null {
+export function regionOf(f: Pick<Firm, 'postcode' | 'nation' | 'lat' | 'lng'> & { country?: string }): Region | null {
+  if (f.country && f.country !== 'GB') return null; // abroad: on the world map, not the UK one
   const area = (f.postcode.match(/^[A-Z]{1,2}/) || [''])[0];
   if (/scotland/i.test(f.nation)) return SCOT_NORTH.has(area) ? 'scot_north' : SCOT_SOUTH.has(area) ? 'scot_south' : 'scot_central';
   if (/northern ireland/i.test(f.nation) || area === 'BT') return 'ni';
@@ -95,7 +100,10 @@ export const Settings = z.object({
   sizes: z.array(z.string().max(40)).max(40).default([]),
   sectors: z.array(z.string().max(120)).max(100).default(isEdu ? [] : [DEFAULT_SECTOR]),
   exclude: z.array(z.string().max(40)).max(40).default([]),
-  region: z.string().max(20).default(''),
+  region: z.string().max(120).default(''), // a UK area; in the education version any place key (src/lib/places.ts)
+  // Education: QS world rank no worse than this, and tuition a year no more than this (0 = free).
+  maxRank: z.number().int().min(1).max(2000).nullable().default(null),
+  maxFee: z.number().min(0).max(1000000).nullable().default(null),
   keywords: z.array(z.string().max(40)).max(20).default([]),
   // A firm must also mention one of these (e.g. bridges only where the firm designs or consults).
   also: z.array(z.string().max(40)).max(20).default([]),
@@ -106,7 +114,7 @@ export type Settings = z.infer<typeof Settings>;
 // "Notable first": bigger practices, then ones with a website and a fuller listing.
 const notability = (f: Firm) => Math.min(lower(f.size), 200) / 20 + (f.website ? 2 : 0) + Math.min(2, f.specs.length / 5) + Math.min(1, f.description.length / 600);
 
-export async function searchFirms(o: { settings: Settings; only?: string[] | undefined; except?: string[] | undefined; sort?: 'notable' | 'size' | 'name' | undefined; page?: number | undefined }) {
+export async function searchFirms(o: { settings: Settings; only?: string[] | undefined; except?: string[] | undefined; sort?: 'notable' | 'size' | 'name' | 'cheap' | 'rank' | undefined; page?: number | undefined }) {
   const s = o.settings;
   const all = await firms();
   const only = o.only ? new Set(o.only) : null;
@@ -125,6 +133,10 @@ export async function searchFirms(o: { settings: Settings; only?: string[] | und
   const due = (f: Firm) => (!f.deadline ? '9998' : f.deadline < today ? '9999' : f.deadline);
   const list: Firm[] = [];
   const counts: Record<string, number> = {};
+  const towns = new Map<string, { key: string; town: string; lat: number; lng: number; count: number }>();
+  let unknown = 0; // left out only because the fee or rank isn't known
+  // Old rows have no country: a UK area or nation means the UK. Funding not tied to a place has no keys.
+  const keysOf = (f: Firm): string[] => (isEdu ? keysFor({ country: f.country || (f.regions.length || f.nation ? 'GB' : ''), town: f.town, areas: f.regions }) : f.regions);
   for (const f of all) {
     if (only && !only.has(f.id)) continue;
     if (except?.has(f.id)) continue;
@@ -134,14 +146,28 @@ export async function searchFirms(o: { settings: Settings; only?: string[] | und
     if (kw && !kw.test(`${f.name} ${f.specialisms} ${f.description} ${f.town}${isEdu ? ` ${f.provider ?? ''} ${SUBJECTS[f.work_type as SubjectKey] ?? ''}` : ''}`)) continue;
     if (ex && ex.test(f.name)) continue;
     if (also && !also.test(`${f.name} ${f.specialisms} ${f.description}`)) continue;
+    const keys = keysOf(f);
+    if (isEdu && sectorOf(f) !== 'grant') { // a grant has no tuition or rank of its own
+      if ((s.maxRank != null && f.qs_rank == null) || (s.maxFee != null && f.tuition_eur == null)) { if (!s.region || keys.includes(s.region)) unknown++; continue; }
+      if ((s.maxRank != null && f.qs_rank! > s.maxRank) || (s.maxFee != null && f.tuition_eur! > s.maxFee)) continue;
+    }
     // Map counts use every filter except the area itself, so each area shows what clicking it would list.
-    for (const reg of f.regions) counts[reg] = (counts[reg] || 0) + 1;
-    if (s.region && !f.regions.includes(s.region as Region)) continue;
+    for (const k of keys) {
+      counts[k] = (counts[k] || 0) + 1;
+      if (k.includes('@') && f.lat != null && f.lng != null && !towns.has(k)) towns.set(k, { key: k, town: f.town, lat: f.lat, lng: f.lng, count: 0 });
+    }
+    if (s.region && !keys.includes(s.region)) continue;
     list.push(f);
   }
   const sort = o.sort ?? 'notable';
   const ukFirst = !kw;
-  list.sort((a, b) => (ukFirst ? Number(b.offices > 1) - Number(a.offices > 1) || (a.offices > 1 ? b.offices - a.offices : 0) : 0)
+  const num = (v: number | null | undefined) => v ?? Infinity;
+  const by = (a: number, b: number) => (a === b ? 0 : a - b); // Infinity - Infinity is not a number
+  if (sort === 'cheap' || sort === 'rank') {
+    const fee = (a: Firm, b: Firm) => by(num(a.tuition_eur), num(b.tuition_eur)), rank = (a: Firm, b: Firm) => by(num(a.qs_rank), num(b.qs_rank));
+    const shut = (f: Firm) => Number(!!f.deadline && f.deadline < today);
+    list.sort((a, b) => shut(a) - shut(b) || (sort === 'cheap' ? fee(a, b) || rank(a, b) : rank(a, b) || fee(a, b)) || due(a).localeCompare(due(b)) || a.name.localeCompare(b.name));
+  } else list.sort((a, b) => (ukFirst ? Number(b.offices > 1) - Number(a.offices > 1) || (a.offices > 1 ? b.offices - a.offices : 0) : 0)
     || (sort === 'notable' ? notability(b) - notability(a) || a.name.localeCompare(b.name)
     : sort === 'size' && isEdu ? due(a).localeCompare(due(b)) || a.name.localeCompare(b.name)
     : sort === 'size' ? lower(b.size === '' ? '0' : b.size) - lower(a.size === '' ? '0' : a.size) || a.name.localeCompare(b.name)
@@ -152,8 +178,9 @@ export async function searchFirms(o: { settings: Settings; only?: string[] | und
     firms: list.slice((page - 1) * 50, page * 50).map((f) => ({
       name: f.name, number: f.id, town: f.town, postcode: f.postcode, nation: f.nation, size: f.size ? (isEdu ? f.size : `${f.size} staff`) : '', provider: f.provider ?? '', deadline: f.deadline ?? '', closed: !!f.deadline && f.deadline < today,
       sector: SECTORS[sectorOf(f)], sectors: f.specs, website: f.website, careers_url: f.careers_url ?? '', offices: f.offices, officeList: f.offices > 1 ? f.officeList : [], listing_url: f.listing_url, source: f.source, description: f.description,
+      nationName: f.country && f.country !== 'GB' ? f.nation : '', qs_rank: f.qs_rank ?? null, qs_subject: f.qs_subject ?? '', qs_source: f.qs_source ?? '', tuition: f.tuition ?? '', funding: f.funding ?? '', language: f.language ?? '', deadline_note: f.deadline_note ?? '', confirmed: !!f.confirmed, researched: f.source === RESEARCH_SOURCE,
     })),
-    counts,
+    counts, unknown, towns: [...towns.values()].map((t) => ({ ...t, count: counts[t.key] ?? 0 })),
     error: all.length ? null as string | null : isEdu ? "Nothing listed yet. Open a type's Sources, add a page that lists courses or funding, then press Read." : 'No firms yet. An admin can start reading the directories from the Sources pop-up.',
   };
 }

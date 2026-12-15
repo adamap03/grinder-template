@@ -44,6 +44,44 @@ export async function claudeObject<T>(schema: z.ZodType<T>, system: string, prom
   return schema.parse(res.parsed_output);
 }
 
+export type Researched<T> = { data: T; seen: Set<string>; usd: number; more: (text: string) => Promise<Researched<T>> };
+/** Web research with a structured answer: Claude searches and opens pages itself until it can fill in the schema. seen =
+ *  the addresses its searches and page reads returned; more() continues the same conversation (e.g. to fix a link). */
+export async function claudeResearch<T>(schema: z.ZodType<T>, system: string, prompt: string, o: { searches: number; pages: number; effort?: 'medium' | 'high' }): Promise<Researched<T>> {
+  const json = (await zodSchema(schema as never).jsonSchema) as Parameters<typeof jsonSchemaOutputFormat>[0];
+  const messages: Anthropic.Beta.BetaMessageParam[] = [];
+  const seen = new Set<string>();
+  let usd = 0;
+  const ask = async (text: string): Promise<Researched<T>> => {
+    messages.push({ role: 'user', content: text });
+    for (let turn = 0; ; turn++) {
+      const res = await client().beta.messages.stream({
+        ...FALLBACK, model: CLAUDE_MODEL, max_tokens: 64000, system, messages, cache_control: { type: 'ephemeral' },
+        tools: [
+          { type: 'web_search_20260318', name: 'web_search', max_uses: o.searches },
+          { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: o.pages, max_content_tokens: 15000 },
+        ],
+        output_config: { effort: o.effort ?? 'medium', format: jsonSchemaOutputFormat(json) },
+      }).finalMessage().catch(explain);
+      declined(res.stop_reason);
+      // Opus 5.5 list prices; a web search is about 1 cent. Only an estimate, shown next to the research.
+      const u = res.usage;
+      usd += (u.input_tokens * 4 + (u.cache_creation_input_tokens ?? 0) * 5 + (u.cache_read_input_tokens ?? 0) * 0.2 + u.output_tokens * 20) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) / 100;
+      for (const b of res.content) {
+        if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const r of b.content) seen.add(r.url);
+        if (b.type === 'web_fetch_tool_result' && b.content.type === 'web_fetch_result') seen.add(b.content.url);
+      }
+      messages.push({ role: 'assistant', content: res.content });
+      if (res.stop_reason === 'pause_turn' && turn < 8) continue; // a long search: the API resumes it
+      if (res.stop_reason === 'max_tokens') throw new Error('The answer was too long and got cut off.');
+      const last = res.content.filter((b) => b.type === 'text').at(-1);
+      if (!last) throw new Error('Claude gave no answer.');
+      return { data: schema.parse(JSON.parse(last.text)), seen, usd, more: ask };
+    }
+  };
+  return ask(prompt);
+}
+
 /** Streams a chat reply, re-emitted as OpenAI-style SSE (`data: {choices:[{delta:{content}}]}`) so the chat UI is unchanged. */
 export async function claudeChatStream(system: string, msgs: { role: 'user' | 'assistant'; content: string }[], signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
   const stream = client().beta.messages.stream(

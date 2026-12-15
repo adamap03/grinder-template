@@ -73,6 +73,7 @@ export function CoverLetterCreator({ letterId }: { letterId?: string | undefined
     const r = await supabase.from('cover_letters').select('name');
     const taken = (r.data ?? []).map((d) => String(d['name'])), plain = nameOf({ ...l, copy: '' });
     await create({ ...l, copy: taken.includes(plain) ? copyName(plain, taken).slice(plain.length) : '', inspiredBy: [from], check: [] });
+    setViewing(null); setShownId('');
   }
   async function duplicate(l: Letter) {
     setError(''); setBusy('Duplicating…');

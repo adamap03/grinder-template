@@ -50,17 +50,19 @@ const TABLES: Record<string, Spec> = {
   firm_lookups: { title: 'Firm lookups', cols: { name: 't', company_number: 't', website: 'u', careers_url: 'u', summary: 't', page_text: 't', checked_at: 't' }, key: ['company_number'], defaults: { summary: '', page_text: '' } },
   applications: {
     title: 'Applications',
-    cols: { Company: 't', Position: 'u', Location: 't', date: 'd', 'Closing Date': 'd', Status: 's', 'Salary Range': 't', 'Link(s)': 't', 'Interview Date': 'd', id: 't', user_id: 't', created_at: 't' },
+    cols: { Company: 't', Position: 'u', Location: 't', date: 'd', 'Closing Date': 'd', Status: 's', 'Salary Range': 't', 'Link(s)': 't', 'Interview Date': 'd', Received: 'd', id: 't', user_id: 't', created_at: 't' },
     key: ['id'], owner: true, defaults: { Location: '', 'Salary Range': '', 'Link(s)': '' },
     options: { Status: [['Applying', 'purple'], ['Applied', 'yellow'], ['Interviewing', 'blue'], ['No Response', 'default'], ['Accepted', 'green'], ['Rejected', 'gray'], ['Rejected (unanswered)', 'brown'], ['Pass', 'orange']] },
   },
+  // Emails about applications found in Outlook (src/lib/mail.server.ts): what each one changed, or what the owner must decide.
+  application_emails: { title: 'Application emails', cols: { subject: 't', id: 't', user_id: 't', sender: 't', received: 't', kind: 't', state: 't', company: 't', position: 't', application_id: 't', before: 'j', after: 'j', created_at: 't' }, key: ['id', 'user_id'], owner: true },
   answers: { title: 'Repeatable answers', cols: { title: 't', id: 't', user_id: 't', answer: 't', created_at: 't', updated_at: 't' }, key: ['id'], owner: true, defaults: { answer: '' } },
   interview_questions: { title: 'Interview questions', cols: { question: 't', id: 't', user_id: 't', answer: 't', guidance: 't', created_at: 't', updated_at: 't' }, key: ['id'], owner: true, defaults: { answer: '', guidance: '' } },
   contacts: { title: 'Contacts', cols: { text: 't', id: 't', user_id: 't', link: 'u', created_at: 't' }, key: ['id'], owner: true },
   recruiters: { title: 'Recruiters', cols: { name: 't', id: 't', user_id: 't', agency: 't', email: 't', phone: 't', location_range: 't', opportunities: 't', notes: 't', last_contact: 'd', created_at: 't' }, key: ['id'], owner: true, defaults: { agency: '', email: '', phone: '', location_range: '', opportunities: '', notes: '' } },
   // My profile > Manifests: career plan and goals written now and then; only the latest can be edited (see execute).
   manifests: { title: 'Manifests', cols: { title: 't', id: 't', user_id: 't', now: 't', one_year: 't', five_years: 't', plan: 't', non_negotiables: 't', created_at: 't', updated_at: 't' }, key: ['id'], owner: true, defaults: { now: '', one_year: '', five_years: '', plan: '', non_negotiables: '' } },
-  profiles: { title: 'Profiles', cols: { user_id: 't', languages: 'j', assessment: 't', discover: 'j', jobs_checked_at: 't?', jobs_unread: 'j', updated_at: 't' }, key: ['user_id'], owner: true, defaults: { languages: [], assessment: '' } },
+  profiles: { title: 'Profiles', cols: { user_id: 't', languages: 'j', assessment: 't', discover: 'j', jobs_checked_at: 't?', jobs_unread: 'j', mail_checked_at: 't?', updated_at: 't' }, key: ['user_id'], owner: true, defaults: { languages: [], assessment: '' } },
   profile_history: { title: 'Profile history', cols: { label: 't', id: 't', user_id: 't', assessment: 't', created_at: 't' }, key: ['id'], owner: true },
 };
 const SERVER_ONLY = new Set(['site_links', 'users', 'demo_usage', 'resume_files', 'firm_lookups', 'directory_firms', 'profile_history', 'search_terms']); // never readable or writable from the browser

@@ -17,6 +17,12 @@ function client() {
   if (!process.env['ANTHROPIC_API_KEY']) throw new Error('AI is not configured on this server (ANTHROPIC_API_KEY is missing).');
   return (_client ??= new Anthropic());
 }
+export const KEY_REJECTED = 'Claude rejected the API key saved for this app, so nothing that uses Claude works. Replace the key (see README, Claude key).';
+/** Turns the API's "invalid x-api-key" into something the owner can act on. */
+function explain(e: unknown): never {
+  if ((e as { status?: number }).status === 401) throw new Error(KEY_REJECTED);
+  throw e;
+}
 function declined(stop: string | null | undefined) {
   if (stop === 'refusal') throw new Error('Claude declined this request.');
 }
@@ -32,7 +38,7 @@ export async function claudeObject<T>(schema: z.ZodType<T>, system: string, prom
     system,
     messages: [{ role: 'user', content: prompt }],
     output_config: { format: jsonSchemaOutputFormat(json) },
-  });
+  }).catch(explain);
   declined(res.stop_reason);
   if (res.stop_reason === 'max_tokens') throw new Error('The answer was too long and got cut off. Please retry with less text.');
   return schema.parse(res.parsed_output);

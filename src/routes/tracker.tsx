@@ -9,6 +9,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { pageHead } from '@/lib/seo';
 import { useServerFn } from '@tanstack/react-start';
 import { locationAreas } from '@/lib/firms.functions';
+import { mailOverview } from '@/lib/mail.functions';
+import { limits, unansweredAt } from '@/lib/mail-rules.ts';
+import { ApplicationEmails, type Overview } from '@/components/ApplicationEmails';
 
 export const Route = createFileRoute('/tracker')({
   head: () => pageHead({ title: 'Application Tracker — Grinder', description: 'Every application, its status and outcome.', path: '/tracker' }),
@@ -16,12 +19,18 @@ export const Route = createFileRoute('/tracker')({
 });
 
 // Same columns and order as the Notion "Applications" database (copied from the Job Tracker).
-type App = { id: string; Company: string; Position: string | null; Location: string; date: string | null; 'Closing Date': string | null; Status: string | null; 'Salary Range': string; 'Link(s)': string; 'Interview Date': string | null };
+type App = { id: string; Company: string; Position: string | null; Location: string; date: string | null; 'Closing Date': string | null; Status: string | null; 'Salary Range': string; 'Link(s)': string; 'Interview Date': string | null; Received: string | null };
 const STATUSES = ['Applying', 'Applied', 'Interviewing', 'No Response', 'Accepted', 'Rejected', 'Rejected (unanswered)', 'Pass'];
-// "Applied" with no other status this many days after the date applied counts as an unanswered rejection. Universities
-// and funders take much longer to answer than employers, so the education version waits 12 weeks.
-const UNANSWERED_DAYS = isEdu ? 84 : 15;
-const unanswered = (r: App) => r.Status === 'Applied' && !!r.date && Date.now() - new Date(`${r.date.slice(0, 10)}T00:00:00`).getTime() >= UNANSWERED_DAYS * 864e5;
+// "Applied" turns into "Rejected (unanswered)" on the server (closeUnanswered in src/lib/mail.server.ts), counted from the
+// "application received" email when there is one, else from the date applied; the day is shown under the status.
+const dueText = (r: App) => {
+  const t = r.Status === 'Applied' ? unansweredAt(r, isEdu) : null;
+  if (t == null) return r.Received ? `received ${short(r.Received)}` : '';
+  const left = Math.max(0, Math.ceil((t - Date.now()) / 864e5));
+  return `${r.Received ? `received ${short(r.Received)} · ` : ''}${left} day${left === 1 ? '' : 's'} left`;
+};
+const short = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const LIMIT = limits(isEdu);
 // Outcome groups for the chart; colors are the first categorical slots of the dataviz palette, in fixed order.
 const OUTCOMES = [
   { key: 'Accepted', match: ['Accepted'], v: '--o-1' },
@@ -53,19 +62,22 @@ function TrackerPage() {
   const areaKey = (r: App) => { const l = (r.Location || '').trim(); return !l ? 'none' : areaOf[l] ?? 'other'; };
   const [error, setError] = useState('');
 
+  const emails = useServerFn(mailOverview);
+  const [mail, setMail] = useState<Overview | null>(null);
+  async function load() {
+    // First: anything overdue is closed on the server, so the rows read next are already right.
+    const m = await emails().catch(() => null);
+    setMail(m);
+    const r = await supabase.from('applications').select('*').order('created_at', { ascending: false }).order('date', { ascending: false });
+    if (r.error) setError('Applications could not load. Please retry.'); else setRows(r.data as App[]);
+  }
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data }) => {
       setSignedIn(!!data.session);
       if (!data.session) return;
-      const r = await supabase.from('applications').select('*').order('created_at', { ascending: false }).order('date', { ascending: false });
-      if (r.error) setError('Applications could not load. Please retry.');
-      else {
-        // ponytail: applied when the tracker opens; a scheduled job would also catch rows while nobody visits.
-        const list = (r.data as App[]).map((a) => (unanswered(a) ? { ...a, Status: 'Rejected (unanswered)' } : a));
-        setRows(list);
-        for (const a of list) if (a.Status === 'Rejected (unanswered)' && (r.data as App[]).find((o) => o.id === a.id)?.Status === 'Applied') await supabase.from('applications').update({ Status: a.Status }).eq('id', a.id);
-      }
+      await load();
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const counts = useMemo(() => OUTCOMES.map((o) => ({ name: o.key, v: o.v, value: (rows || []).filter((r) => r.Status !== 'Applying' && (o.match as readonly (string | null)[]).includes(r.Status)).length })), [rows]);
@@ -136,6 +148,8 @@ function TrackerPage() {
             </div>
           </section>
 
+          {mail && <ApplicationEmails data={mail} apps={rows} onChanged={load} />}
+
           <div className="mt-6 flex flex-wrap gap-2">
             <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg glass px-3"><Search className="h-4 w-4 text-muted-foreground" /><input aria-label="Search applications" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("Search company, position, location…")} className="h-10 flex-1 bg-transparent text-sm outline-none" /></label>
             <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 rounded-lg glass px-3 text-sm"><option value="">All statuses</option>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
@@ -154,7 +168,7 @@ function TrackerPage() {
                     <td className="px-1"><input aria-label="Location" defaultValue={r.Location} onBlur={(e) => e.target.value !== r.Location && save(r.id, { Location: e.target.value })} className={cell} /></td>
                     <td className="px-1"><input aria-label="Date" type="date" defaultValue={r.date?.slice(0, 10) ?? ''} onChange={(e) => save(r.id, { date: e.target.value || null })} className={cell} /></td>
                     <td className="px-1"><input aria-label="Closing date" type="date" defaultValue={r['Closing Date']?.slice(0, 10) ?? ''} onChange={(e) => save(r.id, { 'Closing Date': e.target.value || null })} className={cell} /></td>
-                    <td className="px-1"><select aria-label="Status" value={r.Status ?? ''} onChange={(e) => save(r.id, { Status: e.target.value || null })} className={cell}><option value="">—</option>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></td>
+                    <td className="px-1"><select aria-label="Status" value={r.Status ?? ''} onChange={(e) => save(r.id, { Status: e.target.value || null })} className={cell}><option value="">—</option>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>{dueText(r) && <div title={`Counts as Rejected (unanswered) ${LIMIT.received} days after the email saying it was received, or ${LIMIT.applied} days after applying when there is no such email`} className="px-1.5 pb-1 text-[11px] text-muted-foreground">{dueText(r)}</div>}</td>
                     <td className="px-1"><input aria-label="Salary range" defaultValue={r['Salary Range']} onBlur={(e) => e.target.value !== r['Salary Range'] && save(r.id, { 'Salary Range': e.target.value })} className={cell} /></td>
                     <td className="px-1">
                       <input aria-label="Links" defaultValue={r['Link(s)']} onBlur={(e) => e.target.value !== r['Link(s)'] && save(r.id, { 'Link(s)': e.target.value })} className={cell} />

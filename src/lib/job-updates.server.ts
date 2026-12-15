@@ -7,7 +7,7 @@
 
 const WEEK = 7 * 24 * 3600_000;
 export type Posting = { title: string; location: string; url: string; closing_date: string; summary: string; first_seen?: string; baseline?: boolean };
-type Status = { running: boolean; done: number; total: number; started_at: string | null };
+type Status = { running: boolean; done: number; total: number; started_at: string | null; problem?: string };
 const runs = new Map<string, Status>(); // per user
 
 const keyOf = (v: Posting) => (v.url && /^https?:/.test(v.url) ? v.url.replace(/[?#].*$/, '').replace(/\/$/, '') : `${v.title}|${v.location}`).toLowerCase().trim();
@@ -34,6 +34,7 @@ export async function checkJobBoards(uid: string): Promise<void> {
   if (runStatus(uid).running) return;
   const { userClient } = await import('@/integrations/supabase/client.server');
   const { readVacancies } = await import('./firms.server');
+  const { KEY_REJECTED } = await import('./claude.server');
   const db = userClient(uid);
   const firms = ((await db.from('shortlist').select('*')).data ?? []).filter((f) => /^https?:\/\//.test(String(f['careers_url'] || f['website'] || '')));
   const status: Status = { running: true, done: 0, total: firms.length, started_at: new Date().toISOString() };
@@ -48,7 +49,10 @@ export async function checkJobBoards(uid: string): Promise<void> {
           const vacancies = mergePostings(f['vacancies'] as Posting[] | null, read.vacancies, isBaseline(f['vacancy_count'], f['vacancies'] as Posting[] | null), now);
           await db.from('shortlist').update({ vacancies, vacancy_count: vacancies.length, vacancy_note: read.note, checked_at: now }).eq('id', String(f['id']));
         } else { unread.push({ id: String(f['id']), name: String(f['name']) }); await db.from('shortlist').update({ vacancy_note: read.note, checked_at: now }).eq('id', String(f['id'])); }
-      } catch (e) { unread.push({ id: String(f['id']), name: String(f['name']) }); console.error('job board', f['name'], (e as Error).message); }
+      } catch (e) {
+        // Not the job board's fault: stop here, keep the last results, and let the hourly timer try again.
+        if ((e as Error).message === KEY_REJECTED) { status.problem = KEY_REJECTED; return; }
+        unread.push({ id: String(f['id']), name: String(f['name']) }); console.error('job board', f['name'], (e as Error).message); }
       status.done++;
     }
     await db.from('profiles').upsert({ user_id: uid, jobs_checked_at: new Date().toISOString(), jobs_unread: { firms: unread, total: firms.length }, updated_at: new Date().toISOString() });

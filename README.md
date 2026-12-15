@@ -61,6 +61,26 @@ The Notion page fills with tables as you use the app. You can group them into se
 Application tracker, …); the app finds tables one level down. Footer links (GitHub, YouTube, LinkedIn) are set in the
 Notion *Site links* table.
 
+## Replies from Outlook (Windows)
+
+With the classic Outlook program set up on the computer that runs the app, Grinder can follow replies to applications:
+an "application received" email starts a 14-day clock, a rejection sets the status, and unclear emails wait in the tracker
+for you to decide. Every change can be undone there.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\outlook-sync.ps1 -DryRun    # show what it would do, change nothing
+powershell -ExecutionPolicy Bypass -File scripts\outlook-sync.ps1 -Install   # switch on: every 3 hours while you are signed in to Windows
+powershell -ExecutionPolicy Bypass -File scripts\outlook-sync.ps1 -Uninstall # switch off
+```
+
+Emails are read on your computer and judged by fixed rules (`src/lib/mail-rules.ts`), not by Claude. Only the subject,
+sender and date of emails about an application are saved, in your Notion.
+
+## Claude key
+
+The AI features need a key from console.anthropic.com (billed per use, separate from a Claude subscription). If the app
+says the key was rejected, create a new one there, put it in `.env.napi` as `ANTHROPIC_API_KEY`, and start the app again.
+
 ## Where things are
 
 - `src/routes/`: pages; `src/components/`: UI pieces.

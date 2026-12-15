@@ -206,6 +206,7 @@ function Updates({ onOpen, onChecked }: { onOpen: (firmId: string) => void; onCh
           ))}
         </ul>
       )}
+      {u?.status.problem && <p role="alert" className="mt-3 text-sm text-destructive">{u.status.problem}</p>}
       {u && !u.status.running && u.unread.length > 0 && (
         <p className="mt-3 text-xs text-muted-foreground">
           Read {u.boards - u.unread.length} of {u.boards} {isEdu ? 'pages' : 'job boards'}. These only show their listings in a browser, so check them yourself:{' '}

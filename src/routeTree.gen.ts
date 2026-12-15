@@ -21,6 +21,7 @@ import { Route as ShortlistRouteImport } from './routes/shortlist'
 import { Route as TrackerRouteImport } from './routes/tracker'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiDbRouteImport } from './routes/api/db'
+import { Route as ApiMailRouteImport } from './routes/api/mail'
 import { Route as CompanyNameRouteImport } from './routes/company.$name'
 
 const IndexRoute = IndexRouteImport.update({
@@ -83,6 +84,11 @@ const ApiDbRoute = ApiDbRouteImport.update({
   path: '/api/db',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMailRoute = ApiMailRouteImport.update({
+  id: '/api/mail',
+  path: '/api/mail',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CompanyNameRoute = CompanyNameRouteImport.update({
   id: '/company/$name',
   path: '/company/$name',
@@ -102,6 +108,7 @@ export interface FileRoutesByFullPath {
   '/tracker': typeof TrackerRoute
   '/api/chat': typeof ApiChatRoute
   '/api/db': typeof ApiDbRoute
+  '/api/mail': typeof ApiMailRoute
   '/company/$name': typeof CompanyNameRoute
 }
 export interface FileRoutesByTo {
@@ -117,6 +124,7 @@ export interface FileRoutesByTo {
   '/tracker': typeof TrackerRoute
   '/api/chat': typeof ApiChatRoute
   '/api/db': typeof ApiDbRoute
+  '/api/mail': typeof ApiMailRoute
   '/company/$name': typeof CompanyNameRoute
 }
 export interface FileRoutesById {
@@ -133,6 +141,7 @@ export interface FileRoutesById {
   '/tracker': typeof TrackerRoute
   '/api/chat': typeof ApiChatRoute
   '/api/db': typeof ApiDbRoute
+  '/api/mail': typeof ApiMailRoute
   '/company/$name': typeof CompanyNameRoute
 }
 export interface FileRouteTypes {
@@ -150,6 +159,7 @@ export interface FileRouteTypes {
     | '/tracker'
     | '/api/chat'
     | '/api/db'
+    | '/api/mail'
     | '/company/$name'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -165,6 +175,7 @@ export interface FileRouteTypes {
     | '/tracker'
     | '/api/chat'
     | '/api/db'
+    | '/api/mail'
     | '/company/$name'
   id:
     | '__root__'
@@ -180,6 +191,7 @@ export interface FileRouteTypes {
     | '/tracker'
     | '/api/chat'
     | '/api/db'
+    | '/api/mail'
     | '/company/$name'
   fileRoutesById: FileRoutesById
 }
@@ -196,6 +208,7 @@ export interface RootRouteChildren {
   TrackerRoute: typeof TrackerRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiDbRoute: typeof ApiDbRoute
+  ApiMailRoute: typeof ApiMailRoute
   CompanyNameRoute: typeof CompanyNameRoute
 }
 
@@ -285,6 +298,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiDbRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mail': {
+      id: '/api/mail'
+      path: '/api/mail'
+      fullPath: '/api/mail'
+      preLoaderRoute: typeof ApiMailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/company/$name': {
       id: '/company/$name'
       path: '/company/$name'
@@ -308,6 +328,7 @@ const rootRouteChildren: RootRouteChildren = {
   TrackerRoute: TrackerRoute,
   ApiChatRoute: ApiChatRoute,
   ApiDbRoute: ApiDbRoute,
+  ApiMailRoute: ApiMailRoute,
   CompanyNameRoute: CompanyNameRoute,
 }
 export const routeTree = rootRouteImport

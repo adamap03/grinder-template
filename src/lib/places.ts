@@ -1,7 +1,7 @@
 // Places on the world map (education version). A place is picked as one key: "" = everywhere, "c:EU" = a continent,
 // "DE" = a country, "DE@Munich" = a town, or one of the UK map's areas ("scot_central"). Pure, so browser and server
 // agree on them. Self-check: scripts/check-places.ts.
-import { COUNTRIES, type ContinentKey } from './world-shapes.ts';
+import { COUNTRIES, type ContinentKey } from './countries.ts';
 
 export const CONTINENTS: Record<ContinentKey, string> = { EU: 'Europe', AS: 'Asia', AF: 'Africa', NA: 'North America', SA: 'South America', OC: 'Oceania' };
 export const isCountry = (code: string) => Object.hasOwn(COUNTRIES, code);

@@ -2,7 +2,8 @@
 // existing area map. What is shown follows the picked place (src/lib/places.ts), so picking also filters the list.
 import { RegionMap } from '@/components/RegionMap';
 import { CONTINENTS, countryName, partsOf } from '@/lib/places.ts';
-import { COUNTRIES, type ContinentKey } from '@/lib/world-shapes.ts';
+import { COUNTRIES, type ContinentKey } from '@/lib/countries.ts';
+import { OUTLINES } from '@/lib/world-shapes.ts';
 
 type Pt = [number, number];
 type Box = [number, number, number, number]; // west, south, east, north
@@ -24,16 +25,17 @@ const middle = (r: Pt[]): Pt => {
   return [cx / (3 * a), cy / (3 * a)];
 };
 const PIECES = Object.entries(COUNTRIES).flatMap(([code, c]) => [
-  ...(c.p ? [{ code, c: c.c, d: path(c.p) }] : []),
-  ...(c.east ? [{ code, c: 'AS' as ContinentKey, d: path(c.east) }] : []),
+  ...(OUTLINES[code]!.p ? [{ code, c: c.c, d: path(OUTLINES[code]!.p!) }] : []),
+  ...(OUTLINES[code]!.east ? [{ code, c: 'AS' as ContinentKey, d: path(OUTLINES[code]!.east!) }] : []),
 ]);
+const SIZE = Object.fromEntries(Object.entries(OUTLINES).map(([k, o]) => [k, Math.max(0, ...(o.p ?? []).map(area))]));
 const labelOf = (code: string): Pt => {
-  const c = COUNTRIES[code]!;
+  const c = OUTLINES[code]!;
   return LABEL_AT[code] ?? c.dot ?? middle([...c.p!].sort((a, b) => area(b) - area(a))[0]!);
 };
 /** The country's main land (small far-off islands left out), and every town that has something listed. */
 function countryBox(code: string, towns: Town[]): Box {
-  const c = COUNTRIES[code]!;
+  const c = OUTLINES[code]!;
   const all = [...(c.p ?? []), ...(c.east ?? [])].filter((r) => r[0]![1] < 74 || code === 'GL');
   const most = Math.max(...all.map(area));
   const pts: Pt[] = [...all.filter((r) => area(r) > most * 0.15).flat(), ...(c.dot ? [c.dot] : []), ...towns.map((t): Pt => [t.lng, t.lat])];
@@ -85,7 +87,8 @@ export function WorldMap({ regions, counts, towns, selected, onSelect }: { regio
   const codes = Object.keys(COUNTRIES).filter((c) => COUNTRIES[c]!.c === at.continent);
   const labels: Label[] = at.country
     ? here.sort((a, b) => b.count - a.count).map((t) => { const [x, y] = xy([t.lng, t.lat]); const left = x > W - 110; return { key: t.key, text: `${t.town} ${t.count}`, x: left ? x - 9 - `${t.town} ${t.count}`.length * 5.8 : x + 9, y: y + 4, anchor: 'start' as const }; })
-    : codes.filter((c) => n(c)).sort((a, b) => n(b) - n(a)).map((c) => { const [x, y] = xy(labelOf(c)); return { key: c, text: `${countryName(c)} ${n(c)}`, x, y: y + 4, anchor: 'middle' as const }; });
+    // Countries with something listed, and the empty ones their name fits on.
+      : codes.filter((c) => n(c) || Math.sqrt(SIZE[c]!) * k > countryName(c).length * 5).sort((a, b) => n(b) - n(a)).map((c) => { const [x, y] = xy(labelOf(c)); return { key: c, text: n(c) ? `${countryName(c)} ${n(c)}` : countryName(c), x, y: y + 4, anchor: 'middle' as const }; });
 
   return (
     <div>
@@ -122,8 +125,8 @@ export function WorldMap({ regions, counts, towns, selected, onSelect }: { regio
             const [x, y] = xy(CONTINENT_AT[c]);
             return <g key={c} aria-hidden><text x={x} y={y} textAnchor="middle" className={name}>{CONTINENTS[c]}</text><text x={x} y={y + 12} textAnchor="middle" className={`${name} !font-normal`}>{n(`c:${c}`)} listed</text></g>;
           })}
-          {at.continent && (at.country ? [at.country] : codes).filter((c) => COUNTRIES[c]!.dot).map((c) => {
-            const [x, y] = xy(COUNTRIES[c]!.dot!);
+          {at.continent && (at.country ? [at.country] : codes).filter((c) => OUTLINES[c]!.dot).map((c) => {
+            const [x, y] = xy(OUTLINES[c]!.dot!);
             return <circle key={c} cx={x} cy={y} r={at.country ? 60 : 4.5} {...(at.country ? { 'aria-hidden': true } : { ...press(c), 'aria-label': `${countryName(c)}: ${n(c)} listed` })} className={`stroke-background outline-none ${at.country ? 'fill-primary/30' : n(c) ? 'cursor-pointer fill-primary/60 hover:fill-primary' : 'cursor-pointer fill-primary/30 hover:fill-primary/60 focus-visible:fill-primary'}`}><title>{`${countryName(c)} · ${n(c)} listed`}</title></circle>;
           })}
           {at.country && here.map((t) => {
@@ -134,7 +137,7 @@ export function WorldMap({ regions, counts, towns, selected, onSelect }: { regio
         </svg>
       )}
       <p className="mt-1 text-center text-xs text-muted-foreground">
-        {!at.continent ? 'Click a continent to zoom in.' : !at.country ? 'Click a country to zoom in.' : at.country === 'GB' ? (at.area ? 'Click the area again for the whole UK.' : 'Click an area to explore it.') : here.length ? 'Click a town to see only what is there.' : 'Nothing listed here yet. Research it below, or add a source.'}
+        {!at.continent ? 'Click a continent to zoom in.' : !at.country ? 'Click a country to zoom in.' : at.country === 'GB' ? (at.area ? 'Click the area again for the whole UK.' : 'Click an area to explore it.') : here.length ? 'Click a town to see only what is there.' : 'Nothing listed here yet. Use Research courses, or add a source.'}
       </p>
     </div>
   );

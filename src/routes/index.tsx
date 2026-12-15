@@ -1,12 +1,11 @@
 import { isEdu, tx } from '@/lib/variant.ts';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useServerFn } from '@tanstack/react-start';
 import { Building2, ExternalLink, Globe, Loader2, Search, Sparkles, Star } from 'lucide-react';
 import { Shell } from '@/components/Shell';
 import { Button } from '@/components/Button';
 import { RegionMap } from '@/components/RegionMap';
-import { WorldMap } from '@/components/WorldMap';
 import { FEES, numOrNull, RANKS, StudyResearch } from '@/components/StudyResearch';
 import { placeLabel } from '@/lib/places.ts';
 import { DiscoverSources, describeCrawl } from '@/components/DiscoverSources';
@@ -17,6 +16,8 @@ const AREA_PLACE: Record<string, string> = { scot_north: 'Aberdeen', scot_centra
 import { supabase } from '@/integrations/supabase/client';
 import { crawlDirectories, discoverOptions, findFirms, lookupFirmSite, scoreFirmFit, searchFromFocus } from '@/lib/firms.functions';
 import { pageHead } from '@/lib/seo';
+
+const WorldMap = lazy(() => import('@/components/WorldMap').then((m) => ({ default: m.WorldMap }))); // its outlines are large
 
 export const Route = createFileRoute('/')({
   head: () => pageHead({ title: tx("Discover firms — Grinder"), description: tx("Get to know which firms work where and on what, then rate them against where you want your career to go."), path: '/' }),
@@ -209,12 +210,13 @@ function DiscoverPage() {
         <p className="mt-2 text-muted-foreground">{tx("Get to know who works where and on what: practices listed in their relevant sector's directory from any sources you add. Type what you are looking for, pick an area on the map, then let Claude read each firm's own website and rate how well it fits.")}</p>
       </section>
 
+      {!(settings && opts) && <p role="status" className="mt-10 flex items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading from Notion. The first time after a restart can take a minute.</p>}
       {settings && opts && (
         <section className={`mt-6 grid gap-6 ${isEdu ? 'lg:grid-cols-[minmax(0,480px)_1fr]' : 'lg:grid-cols-[minmax(0,380px)_1fr]'}`}>
           <div className="space-y-4">
             <div className="relative rounded-lg glass p-4">
               <Button type="button" aria-pressed={!!settings.nationwide} onClick={() => update({ nationwide: !settings.nationwide })} title={tx("Show only firms with offices across the UK (UK-wide)")} className={`${isEdu ? 'mb-3' : 'absolute left-3 top-3 z-10'} rounded-full px-3 py-1 text-xs font-medium ${settings.nationwide ? 'bg-primary text-primary-foreground' : 'border bg-background/80'}`}>{tx("Nationwide companies")}</Button>
-              {isEdu ? <WorldMap regions={opts.regions} counts={res?.counts ?? {}} towns={res?.towns ?? []} selected={settings.region} onSelect={(region) => update({ region })} /> : <>
+              {isEdu ? <Suspense fallback={<p className="py-24 text-center text-xs text-muted-foreground">Loading the map…</p>}><WorldMap regions={opts.regions} counts={res?.counts ?? {}} towns={res?.towns ?? []} selected={settings.region} onSelect={(region) => update({ region })} /></Suspense> : <>
               <RegionMap regions={opts.regions} counts={res?.counts ?? {}} selected={settings.region} onSelect={(region) => update({ region })} />
               <p className="mt-1 text-center text-xs text-muted-foreground">{settings.region ? `Showing ${regionLabel}. Click it again for the whole UK.` : 'Click an area to explore it.'}</p></>}
               <p className="mt-3 border-t border-border/50 pt-3 text-xs text-muted-foreground">{isEdu ? "Courses and funding come from AI research and from the pages added under each type's Sources. Funding not tied to a place, and online courses, are in the list but not on the map" : "Firms come from the directories added under each sector's Sources"}{opts.istructe ? <>, including <a href="https://www.findanengineer.com/" target="_blank" rel="noreferrer" className="underline">IStructE Find an Engineer</a> (used with permission)</> : ''}.</p>

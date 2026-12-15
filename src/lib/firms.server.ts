@@ -181,7 +181,7 @@ export async function searchFirms(o: { settings: Settings; only?: string[] | und
       nationName: f.country && f.country !== 'GB' ? f.nation : '', qs_rank: f.qs_rank ?? null, qs_subject: f.qs_subject ?? '', qs_source: f.qs_source ?? '', tuition: f.tuition ?? '', funding: f.funding ?? '', language: f.language ?? '', deadline_note: f.deadline_note ?? '', confirmed: !!f.confirmed, researched: f.source === RESEARCH_SOURCE,
     })),
     counts, unknown, towns: [...towns.values()].map((t) => ({ ...t, count: counts[t.key] ?? 0 })),
-    error: all.length ? null as string | null : isEdu ? "Nothing listed yet. Open a type's Sources, add a page that lists courses or funding, then press Read." : 'No firms yet. An admin can start reading the directories from the Sources pop-up.',
+    error: all.length ? null as string | null : isEdu ? "Nothing listed yet. Use Research courses with AI above, or open a type's Sources, add a page that lists courses or funding, then press Read." : 'No firms yet. An admin can start reading the directories from the Sources pop-up.',
   };
 }
 

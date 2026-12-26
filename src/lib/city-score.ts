@@ -17,16 +17,15 @@ export const ILO = 'https://www.ilo.org/sites/default/files/2025-05/WP140_web.pd
 /** level: who can apply. desk: how much of the work is routine desk production that generative AI already does. */
 export type Advert = { title: string; employer: string; url: string; level: 'graduate' | 'experienced' | 'placement'; desk: 'mostly' | 'partly' | 'little'; english: 'yes' | 'no' | 'unsaid'; /** Posted by a staffing agency or recruiter, so the real employer is not known. */ agency: boolean };
 export type Market = { at: string; source: string; area: string; kinds: JobKind[]; read: number; found: number; adverts: Advert[]; part_time: number | null; residents: number | null; /** Every advert of any kind on the site for that region: shows how much a country puts there. */ all: number | null };
-/** halls: student halls found on the map; under 3, minutes and amenities are measured from the town centre instead. */
+/** halls: student halls found on the map; with none, minutes and amenities are measured from the town centre instead. */
 export type Place = { at: string; campus: string; halls: number; minutes: number | null; amenities: number | null };
-export const FEW_HALLS = 3;
 export type Counted = { market: Market | null; place: Place | null };
 
 export const CITY_CRITERIA = {
   vacancies: { label: 'Graduate vacancies', weight: 40, scale: 'Open adverts in the region that suit the degree and a new graduate. 0 = none, 50 = about 7, 75 = about 22, 100 = 60 or more. Each doubling counts the same, so a capital does not drown out the rest.' },
   income: { label: 'Money left after rent', weight: 30, scale: 'A new engineer’s pay after tax and the rent of a one-person flat, adjusted for local prices. 0 = €500 a month or less, 100 = €2,000 or more.' },
   student: { label: 'Student jobs', weight: 15, scale: 'Part-time adverts for shops, restaurants, cleaning and similar work, per 10,000 residents. 0 = none, 100 = 5 or more. Many ask for the local language.' },
-  place: { label: 'Commute and amenities', weight: 15, scale: 'Half: cycling time to campus from a typical student hall, or from the town centre where the map has fewer than 3 halls (10 minutes or less = 100, 40 = 0). Half: how many of 8 everyday things are within a 10-minute walk of there: supermarket, pharmacy, doctor, café or restaurant, library, gym, park, bus or tram stop.' },
+  place: { label: 'Commute and amenities', weight: 15, scale: 'Half: cycling time to campus from a typical student hall, or from the town centre where the map has no halls (10 minutes or less = 100, 40 = 0). Half: how many of 8 everyday things are within a 10-minute walk of there: supermarket, pharmacy, doctor, café or restaurant, library, gym, park, bus or tram stop.' },
 } as const;
 export type CityCriterion = keyof typeof CITY_CRITERIA;
 export const CITY_KEYS = Object.keys(CITY_CRITERIA) as CityCriterion[];

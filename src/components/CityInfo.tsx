@@ -1,5 +1,5 @@
 // One city's facts (education version), on a course's own panel in Shortlist and in the Compare places columns.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useServerFn } from '@tanstack/react-start';
 import { Link } from '@tanstack/react-router';
 import { Loader2, Search } from 'lucide-react';
@@ -18,8 +18,13 @@ export function useCityGuide(on = true) {
   const call = useServerFn(cityGuide);
   const [guide, setGuide] = useState<Guide | null>(null);
   const [error, setError] = useState('');
+  // Answers can overtake each other: an older one never replaces a newer one (it would hide a run that just started).
+  const asked = useRef(0), shown = useRef(0);
   const ask = useCallback(async (data: Ask = {}) => {
+    const n = ++asked.current;
     const r = await call({ data }).catch((e: Error) => ({ ok: false as const, error: e.message }));
+    if (n < shown.current) return r.ok;
+    shown.current = n;
     if (r.ok) { setGuide(r); setError(''); } else setError(r.error);
     return r.ok;
     // eslint-disable-next-line react-hooks/exhaustive-deps

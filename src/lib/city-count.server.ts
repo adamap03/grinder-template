@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import { claudeObject } from './claude.server';
 import { citiesOf, type CityRow } from './city-research.server';
-import { FEW_HALLS, firmOf, JOB_KINDS, names, type Advert, type Counted, type JobKind, type Market, type Place } from './city-score.ts';
+import { firmOf, JOB_KINDS, names, type Advert, type Counted, type JobKind, type Market, type Place } from './city-score.ts';
 import { countryName } from './places.ts';
 import { aboutOf } from './study-research.server';
 import { userClient } from '@/integrations/supabase/client.server';
@@ -158,12 +158,12 @@ async function placeOf(city: CityRow, town: Spot): Promise<Place> {
   // Buildings of one hall count once: a hall is a group within 300 m.
   const halls: { lat: number; lon: number }[] = [];
   for (const d of at) if (d.tags['building'] === 'dormitory' && !halls.some((h) => km(h, d) < 0.3)) halls.push(d);
-  const homes = halls.length < FEW_HALLS ? [town] : halls;
+  const homes = halls.length ? halls : [town];
   if (homes[0] === town) at = await map(things(`around:${WALK * 1000},${town.lat},${town.lon}`));
   // 1.3 times the straight line, at 15 km an hour.
   const minutes = homes.map((h) => (km(h, campus) * 1.3 * 60) / 15).sort((a, b) => a - b);
   const share = homes.map((h) => EVERYDAY.filter(([, is]) => at.some((x) => is(x.tags) && km(h, x) <= WALK)).length / EVERYDAY.length);
-  return { at: new Date().toISOString(), campus: address, halls: halls.length, minutes: Math.round(minutes[Math.floor(minutes.length / 2)]!), amenities: Math.round((share.reduce((a, b) => a + b, 0) / share.length) * 100) / 100 };
+  return { at: new Date().toISOString(), campus: address, halls: halls.length, minutes: Math.round((minutes[(minutes.length - 1) >> 1]! + minutes[minutes.length >> 1]!) / 2), amenities: Math.round((share.reduce((a, b) => a + b, 0) / share.length) * 100) / 100 };
 }
 
 // ---- Run ----

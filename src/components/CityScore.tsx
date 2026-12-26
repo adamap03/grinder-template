@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/Button';
 import { cityName, type CityRow, type Guide, type useCityGuide } from '@/components/CityInfo';
-import { byResult, CITY_CRITERIA, CITY_KEYS, CITY_WEIGHTS, coverage, FEW_HALLS, ILO, JOB_KIND_KEYS, JOB_KINDS, leftOver, per10k, STRESS, type Advert, type CityResult, type CityWeights, type Stress } from '@/lib/city-score.ts';
+import { byResult, CITY_CRITERIA, CITY_KEYS, CITY_WEIGHTS, coverage, ILO, JOB_KIND_KEYS, JOB_KINDS, leftOver, per10k, STRESS, type Advert, type CityResult, type CityWeights, type Stress } from '@/lib/city-score.ts';
 
 export type CitySettings = { city_weights: CityWeights; stress: Stress; test: boolean };
 export const MOST_CITIES = 6;
@@ -86,7 +86,7 @@ function CityItem({ city, r, place, settings, kinds }: { city: CityRow; r: CityR
     vacancies: m ? `${r.roles} open to a new graduate, ${r.employers} employer${r.employers === 1 ? '' : 's'} besides agencies. ${r.english} say English is enough.` : 'Not counted yet',
     income: left == null ? 'Pay or rent not known' : `${eur(n.net_pay!)} after tax, less ${eur(n.flat_rent!)} rent: ${eur(n.net_pay! - n.flat_rent!)}. Worth ${eur(left)} at average EU prices.`,
     student: jobs == null ? 'Not counted yet' : `${m!.part_time!.toLocaleString('en-GB')} part-time adverts, ${jobs.toFixed(1)} per 10,000 residents`,
-    place: !p ? 'Not counted yet' : p.minutes == null ? 'Could not be measured' : `About ${p.minutes} min by bike from ${p.halls < FEW_HALLS ? 'the town centre (too few student halls on the map)' : 'a typical student hall'}. ${Math.round(p.amenities! * 8 * 10) / 10} of 8 everyday things within a walk.`,
+    place: !p ? 'Not counted yet' : p.minutes == null ? 'Could not be measured' : `About ${p.minutes} min by bike from ${!p.halls ? 'the town centre (no student halls on the map)' : p.halls < 3 ? `the ${p.halls === 1 ? 'only student hall' : '2 student halls'} on the map` : 'a typical student hall'}. ${Math.round(p.amenities! * 8 * 10) / 10} of 8 everyday things within a walk.`,
   };
   const stale = m && [...m.kinds].sort().join() !== [...kinds].sort().join();
   return (

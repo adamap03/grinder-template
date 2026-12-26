@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as CalendarRouteImport } from './routes/calendar'
 import { Route as ChatRouteImport } from './routes/chat'
+import { Route as CompareRouteImport } from './routes/compare'
 import { Route as PreparationRouteImport } from './routes/preparation'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -42,6 +43,11 @@ const CalendarRoute = CalendarRouteImport.update({
 const ChatRoute = ChatRouteImport.update({
   id: '/chat',
   path: '/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareRoute = CompareRouteImport.update({
+  id: '/compare',
+  path: '/compare',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PreparationRoute = PreparationRouteImport.update({
@@ -100,6 +106,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/calendar': typeof CalendarRoute
   '/chat': typeof ChatRoute
+  '/compare': typeof CompareRoute
   '/preparation': typeof PreparationRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -116,6 +123,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/calendar': typeof CalendarRoute
   '/chat': typeof ChatRoute
+  '/compare': typeof CompareRoute
   '/preparation': typeof PreparationRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -133,6 +141,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/calendar': typeof CalendarRoute
   '/chat': typeof ChatRoute
+  '/compare': typeof CompareRoute
   '/preparation': typeof PreparationRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -151,6 +160,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/calendar'
     | '/chat'
+    | '/compare'
     | '/preparation'
     | '/profile'
     | '/reset-password'
@@ -167,6 +177,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/calendar'
     | '/chat'
+    | '/compare'
     | '/preparation'
     | '/profile'
     | '/reset-password'
@@ -183,6 +194,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/calendar'
     | '/chat'
+    | '/compare'
     | '/preparation'
     | '/profile'
     | '/reset-password'
@@ -200,6 +212,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   CalendarRoute: typeof CalendarRoute
   ChatRoute: typeof ChatRoute
+  CompareRoute: typeof CompareRoute
   PreparationRoute: typeof PreparationRoute
   ProfileRoute: typeof ProfileRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -240,6 +253,13 @@ declare module '@tanstack/react-router' {
       path: '/chat'
       fullPath: '/chat'
       preLoaderRoute: typeof ChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare': {
+      id: '/compare'
+      path: '/compare'
+      fullPath: '/compare'
+      preLoaderRoute: typeof CompareRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/preparation': {
@@ -320,6 +340,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   CalendarRoute: CalendarRoute,
   ChatRoute: ChatRoute,
+  CompareRoute: CompareRoute,
   PreparationRoute: PreparationRoute,
   ProfileRoute: ProfileRoute,
   ResetPasswordRoute: ResetPasswordRoute,

@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { claudeObject, claudeResearch, fetchPage } from './claude.server';
 import { directoryFirms, placeOf, slug, type DirFirm } from './directory.server';
+import { NO_ABOUT, type About } from './cities.ts';
 import { courseKey, saysFree } from './firm-key.ts';
 import { forgetFirms, RESEARCH_SOURCE } from './firms.server';
 import { countriesOf, countryName, isCountry, partsOf, placeLabel } from './places.ts';
@@ -77,8 +78,21 @@ const Ranks = z.object({
   })),
 });
 
+/** Citizenship, home and priorities: one saved copy, used by course research and city research alike. */
+export async function aboutOf(uid: string): Promise<About> {
+  const r = await userClient(uid).from('profiles').select('study').maybeSingle();
+  const a = (r.data?.['study'] ?? {}) as Partial<About>;
+  return { ...NO_ABOUT, ...a, weights: { ...NO_ABOUT.weights, ...a.weights } };
+}
+export async function saveAbout(uid: string, patch: Partial<About>): Promise<About> {
+  const study = { ...(await aboutOf(uid)), ...patch };
+  const w = await userClient(uid).from('profiles').upsert({ user_id: uid, study });
+  if (w.error) throw new Error(w.error.message);
+  return study;
+}
+
 /** What Claude needs to know about the person: CV without contact details, profile, latest plan, languages. */
-async function profileText(uid: string): Promise<string> {
+export async function profileText(uid: string): Promise<string> {
   const db = userClient(uid);
   const [cv, p, plan, list] = await Promise.all([
     db.from('resumes').select('data').order('updated_at', { ascending: false }).limit(1),
@@ -93,7 +107,7 @@ async function profileText(uid: string): Promise<string> {
 }
 
 /** Whether a link opens: no = missing page, or one that just sends you to the homepage; unsure = the site refused us. */
-async function opens(url: string): Promise<'yes' | 'no' | 'unsure'> {
+export async function opens(url: string): Promise<'yes' | 'no' | 'unsure'> {
   if (!/^https?:\/\/[^/]+\.[^/]+/.test(url)) return 'no';
   const r = await fetchPage(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Grinder/1.0)', Accept: 'text/html' } }, 15000).catch(() => null);
   void r?.body?.cancel().catch(() => {});
@@ -244,5 +258,5 @@ export async function researchStatus(uid: string) {
   const r = await userClient(uid).from('course_research').select('*').order('created_at', { ascending: false }).limit(1);
   const x = r.data?.[0] as { state: string; constraints: ResearchInput; overview: Overview; created_at: string } | undefined;
   const run = runs.get(uid) ?? blank();
-  return { run, latest: x ? { state: x.state === 'running' && !run.running ? 'stopped' : x.state, constraints: x.constraints, overview: x.overview, at: x.created_at } : null };
+  return { run, citizenship: (await aboutOf(uid)).citizenship, latest: x ? { state: x.state === 'running' && !run.running ? 'stopped' : x.state, constraints: x.constraints, overview: x.overview, at: x.created_at } : null };
 }

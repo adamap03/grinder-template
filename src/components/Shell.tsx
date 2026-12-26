@@ -101,11 +101,12 @@ export function Shell({ children }: { children: ReactNode }) {
       >
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3">
           <Brand />
-          <nav aria-label="Primary" className="order-3 flex w-full flex-wrap items-center justify-center gap-1 text-sm lg:order-none lg:w-auto">
+          <nav aria-label="Primary" className={`order-3 flex w-full flex-wrap items-center justify-center gap-1 text-sm ${isEdu ? 'xl:order-none xl:w-auto' : 'lg:order-none lg:w-auto'}`}>
             {([
               ["/", "Discover"],
               ["/resume", "Resume"],
               ["/shortlist", "Shortlist"],
+              ...(isEdu ? [["/compare", "Compare places"]] as const : []),
               ["/preparation", "Preparation"],
               ["/calendar", "Calendar"],
               ["/tracker", "Application Tracker"],
@@ -113,7 +114,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <Link
                 key={to}
                 to={to}
-                activeOptions={{ exact: true }}
+                activeOptions={{ exact: true, includeSearch: false }}
                 className="rounded-full px-3 py-1.5 font-medium text-muted-foreground transition hover:bg-foreground/5 hover:text-foreground"
                 activeProps={{ className: "bg-primary !text-primary-foreground shadow-sm hover:!bg-primary hover:!text-primary-foreground" }}
               >

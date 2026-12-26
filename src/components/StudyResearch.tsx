@@ -32,7 +32,9 @@ export function StudyResearch({ types, place, onPlace, onFound }: { types: { key
   useEffect(() => {
     void ask().then((r) => {
       const c = r?.latest?.constraints;
-      if (c) set({ subject: c.subject, types: c.types, maxRank: c.maxRank == null ? '' : String(c.maxRank), maxFee: c.maxFee == null ? '' : String(c.maxFee), citizenship: c.citizenship, notes: c.notes });
+      if (c) set({ subject: c.subject, types: c.types, maxRank: c.maxRank == null ? '' : String(c.maxRank), maxFee: c.maxFee == null ? '' : String(c.maxFee), notes: c.notes });
+      const citizenship = r?.citizenship || c?.citizenship; // the saved one, also set on Compare places
+      if (citizenship) set({ citizenship });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

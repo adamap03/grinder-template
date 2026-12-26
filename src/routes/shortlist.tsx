@@ -13,6 +13,8 @@ import { addShortlistToDirectory, checkEmbed, checkJobBoardsNow, checkShortlistF
 import { pageHead } from '@/lib/seo';
 import { SECTOR_LIST, SECTORS as SECTOR_LABEL, sectorKeyOf } from '@/lib/sectors';
 import { sameFirm } from '@/lib/firm-key';
+import { CityPanel } from '@/components/CityInfo';
+import { SECTION_KEYS, SECTIONS, type SectionKey } from '@/lib/cities.ts';
 
 export const Route = createFileRoute('/shortlist')({
   head: () => pageHead({ title: 'Shortlist — Grinder', description: tx("Your shortlisted firms and their job boards."), path: '/shortlist' }),
@@ -118,7 +120,7 @@ function ShortlistPage() {
                       <div className="truncate font-medium">{c.name}</div>
                       <div className="truncate text-xs text-muted-foreground">{(isEdu ? [c.provider, ...sectorsOf(c)].filter(Boolean).join(' · ') : sectorsOf(c).join(' · ')) || domain}</div>
                     </div>
-                    {c.size && <span className="shrink-0 self-start text-xs text-muted-foreground">{c.size.split(' (')[0]}</span>}
+                    {c.size && <span title={c.size} className="max-w-[40%] shrink-0 truncate self-start text-xs text-muted-foreground">{c.size.split(isEdu ? ' · ' : ' (')[0]}</span>}
                   </div>
                   <p className="mt-3 line-clamp-2 text-sm text-muted-foreground">{c.notes || domain}</p>
                   <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -248,6 +250,7 @@ function FirmView({ firm, onClose, onPatch, onRemove }: { firm: Firm; onClose: (
     await supabase.from('shortlist').delete().eq('id', firm.id);
     onRemove(firm.id);
   }
+  const [view, setView] = useState<'page' | SectionKey>('page');
   const tags = sectorsOf(firm);
   const field = 'w-full rounded-md border bg-background/70 px-2 py-1.5 text-sm outline-none';
   return (
@@ -260,9 +263,15 @@ function FirmView({ firm, onClose, onPatch, onRemove }: { firm: Firm; onClose: (
           {!isEdu && <Link {...companyLink(firm.name, cleanDomain(firm.website || url) || undefined)} className="rounded-md border px-3 py-1.5 text-xs">Research roles</Link>}
           <Button aria-label="Close" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full border"><X className="h-4 w-4" /></Button>
         </header>
+        {/* Education: the course's own page, or what is known about its city. */}
+        {isEdu && (
+          <nav aria-label="Course information" className="flex flex-wrap gap-1 border-b px-3 py-2 text-sm">
+            {(['page', ...SECTION_KEYS] as const).map((k) => <Button key={k} aria-pressed={view === k} onClick={() => setView(k)} className={`rounded-full px-3 py-1 ${view === k ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>{k === 'page' ? 'Course page' : SECTIONS[k].label}</Button>)}
+          </nav>
+        )}
         <div className="grid min-h-0 flex-1 lg:grid-cols-[1fr_300px]">
           <div className="relative min-h-[50vh] overflow-y-auto bg-muted/30">
-            {!url ? <p className="p-6 text-sm text-muted-foreground">{tx("Add a careers page link on the right to see the job board here.")}</p>
+            {view !== 'page' ? <CityPanel course={firm.company_number} section={view} /> : !url ? <p className="p-6 text-sm text-muted-foreground">{tx("Add a careers page link on the right to see the job board here.")}</p>
               : firm.embeddable === 'no' ? (
                 <div className="mx-auto max-w-2xl p-6">
                   <p className="text-sm">{cleanDomain(url)} doesn't allow its page to be shown inside other sites, so {isEdu ? 'here is what was read from it' : 'here are its listings as read from the job board'}. <a href={url} target="_blank" rel="noreferrer" className="underline">{tx("Open the job board")}</a> to apply.</p>

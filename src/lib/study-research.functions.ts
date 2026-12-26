@@ -13,6 +13,7 @@ export const studyResearch = createServerFn({ method: 'POST' })
         const input = s.ResearchInput.safeParse(data.start);
         if (!input.success) return { ok: false as const, error: 'Fill in what to study and your citizenship, and tick at least one type.' };
         await (await import('./demo.server')).allowDemo('research');
+        await s.saveAbout(context.userId, { citizenship: input.data.citizenship });
         s.startResearch(context.userId, input.data);
       }
       return { ok: true as const, ...(await s.researchStatus(context.userId)) };

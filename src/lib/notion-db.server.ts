@@ -122,7 +122,7 @@ if (isEdu) {
   Object.assign(TABLES['directory_firms']!.cols, { country: 't', qs_rank: 'n?', qs_subject: 't', qs_source: 'u', tuition_eur: 'n?', tuition: 't', funding: 't', language: 't', deadline_note: 't', confirmed: 'b' });
   TABLES['course_research'] = { title: 'Course research', cols: { title: 't', id: 't', user_id: 't', state: 't', constraints: 'j', overview: 'j', created_at: 't', updated_at: 't' }, key: ['id'], owner: true };
   // Quality of life, careers and travel per city (src/lib/city-research.server.ts), and what those are judged by.
-  TABLES['study_cities'] = { title: 'Cities', cols: { town: 't', id: 't', user_id: 't', country: 't', data: 'j', usd: 'n?', checked_at: 't' }, key: ['user_id', 'id'], owner: true };
+  TABLES['study_cities'] = { title: 'Cities', cols: { town: 't', id: 't', user_id: 't', country: 't', data: 'j', counted: 'j', usd: 'n?', checked_at: 't' }, key: ['user_id', 'id'], owner: true };
   TABLES['profiles']!.cols['study'] = 'j';
 }
 if (isEdu) for (const [t, e] of Object.entries(EDU_TABLES)) if (!isShared(t)) Object.assign(TABLES[t]!, e);

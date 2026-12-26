@@ -5,7 +5,7 @@ import { cleanScore, CRITERIA, DEFAULT_WEIGHTS, mergeCity, range, scoreOf, twoYe
 const fact = (text: string) => ({ text, source: '', how: 'read' as const });
 const city: City = {
   life: { rent: fact('old rent'), budget: fact('old budget') }, careers: {}, travel: {},
-  numbers: { rent_low: 350, rent_high: 590, budget_low: 770, budget_high: 1090, trip_hours: 4.75, trip: 200, christmas: 300 },
+  numbers: { rent_low: 350, rent_high: 590, budget_low: 770, budget_high: 1090, trip_hours: 4.75, trip: 200, christmas: 300, net_pay: null, flat_rent: null, price_level: null },
   scores: { jobs: 4, cost: 3, trip: 4, world: 2, transport: 2 },
   courses: { two: { scores: { course: 5, entry: 3 }, why: '', next: '', warning: '' }, four: { scores: { course: 5, entry: 3, jobs: 5, cost: 4 }, why: '', next: '', warning: '' } },
 };

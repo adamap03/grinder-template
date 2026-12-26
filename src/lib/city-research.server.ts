@@ -6,6 +6,7 @@
 // it); a fact said to be read somewhere without such a link is marked "unsure".
 import { z } from 'zod';
 import { cityId, cleanScore, CRITERIA, mergeCity, NUMBERS, SECTION_KEYS, SECTIONS, type City, type CourseNotes, type Fact, type SectionKey } from './cities.ts';
+import type { Counted } from './city-score.ts';
 import { claudeObject, claudeResearch } from './claude.server';
 import { directoryFirms } from './directory.server';
 import { courseKey } from './firm-key.ts';
@@ -15,7 +16,7 @@ import { aboutOf, opens, profileText } from './study-research.server';
 import { userClient } from '@/integrations/supabase/client.server';
 
 export type CityCourse = { id: string; name: string; provider: string; url: string; deadline: string; deadline_note: string; tuition: string };
-export type CityRow = { id: string; town: string; country: string; courses: CityCourse[]; data: City | null; checked_at: string };
+export type CityRow = { id: string; town: string; country: string; courses: CityCourse[]; data: City | null; counted: Counted; checked_at: string };
 export type CityRun = { running: boolean; step: string; done: number; total: number; errors: string[] };
 const runs = new Map<string, CityRun>();
 const blank = (): CityRun => ({ running: false, step: '', done: 0, total: 0, errors: [] });
@@ -25,7 +26,7 @@ export async function citiesOf(uid: string): Promise<{ cities: CityRow[]; averag
   const db = userClient(uid);
   const [list, saved, known] = await Promise.all([db.from('shortlist').select('*'), db.from('study_cities').select('*'), directoryFirms()]);
   for (const r of [list, saved]) if (r.error) throw new Error(r.error.message);
-  const rows = new Map((saved.data as unknown as { id: string; town: string; country: string; data: City | null; usd: number | null; checked_at: string }[]).map((r) => [r.id, r]));
+  const rows = new Map((saved.data as unknown as { id: string; town: string; country: string; data: City | null; counted: Counted | null; usd: number | null; checked_at: string }[]).map((r) => [r.id, r]));
   const out = new Map<string, CityRow>();
   for (const s of list.data as unknown as { name: string; company_number: string; provider: string | null; town: string | null; tags: string | null; careers_url: string | null; website: string | null; deadline: string | null }[]) {
     const c = known.find((k) => k.id === s.company_number) ?? known.find((k) => courseKey(k.name, k.provider ?? '') === courseKey(s.name, s.provider ?? ''));
@@ -34,7 +35,7 @@ export async function citiesOf(uid: string): Promise<{ cities: CityRow[]; averag
     if (!['masters', 'phd'].includes(type) || !town || town === 'Online') continue;
     const country = c?.country || known.find((k) => k.country && k.town.trim().toLowerCase() === town.toLowerCase())?.country || '';
     const id = cityId(town, country), row = rows.get(id);
-    if (!out.has(id)) out.set(id, { id, town, country, courses: [], data: row?.data ?? null, checked_at: row?.checked_at ?? '' });
+    if (!out.has(id)) out.set(id, { id, town, country, courses: [], data: row?.data ?? null, counted: { market: row?.counted?.market ?? null, place: row?.counted?.place ?? null }, checked_at: row?.checked_at ?? '' });
     out.get(id)!.courses.push({ id: s.company_number, name: s.name, provider: s.provider ?? '', url: s.careers_url || s.website || '', deadline: s.deadline || c?.deadline || '', deadline_note: c?.deadline_note ?? '', tuition: c?.tuition ?? '' });
   }
   const costs = [...rows.values()].map((r) => r.usd).filter((n): n is number => !!n);
@@ -45,6 +46,7 @@ const scaleOf = (k: keyof typeof CRITERIA) => `${CRITERIA[k].label}, 1 to 5, hal
 const NUMBER_HELP: Record<(typeof NUMBERS)[number], string> = {
   rent_low: 'Student room, lowest usual monthly rent', rent_high: 'Student room, highest usual monthly rent', budget_low: 'Whole monthly student budget, low', budget_high: 'Whole monthly student budget, high',
   trip_hours: 'Hours from arriving at their nearest airport to reaching campus', trip: 'Ordinary return trip in total, with a 20 kg bag', christmas: 'Return trip at Christmas in total, with a 20 kg bag',
+  net_pay: 'Monthly pay after income tax and compulsory contributions of a new graduate in this field, single, no children', flat_rent: 'Monthly rent of a one-person flat a newcomer can really get, not student housing', price_level: 'Eurostat price level of household spending in the country, EU = 100 (not an amount in EUR)',
 };
 const CITY_SCORES = ['jobs', 'cost', 'trip', 'world', 'transport'] as const;
 const TOPICS = SECTION_KEYS.flatMap((k) => SECTIONS[k].rows.map(([key, , find]) => ({ id: `${k}.${key}`, find })));

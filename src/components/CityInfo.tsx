@@ -8,7 +8,7 @@ import { cityGuide } from '@/lib/city-research.functions';
 import { range, SECTIONS, twoYears, yearOfTrips, type About, type City, type Fact, type SectionKey } from '@/lib/cities.ts';
 import { countryName } from '@/lib/places.ts';
 
-type Ask = { about?: Partial<About>; start?: string[] };
+type Ask = { about?: Partial<About>; start?: string[]; count?: string[] };
 export type Guide = Extract<Awaited<ReturnType<typeof cityGuide>>, { ok: true }>;
 export type CityRow = Guide['cities'][number];
 export const cityName = (c: { town: string; country: string }) => [c.town, countryName(c.country)].filter(Boolean).join(', ');
@@ -25,12 +25,12 @@ export function useCityGuide(on = true) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (on) void ask(); }, [on, ask]);
-  const running = !!guide?.run.running;
+  const running = !!guide?.run.running, counting = !!guide?.counting.running;
   useEffect(() => {
-    if (!running) return;
+    if (!running && !counting) return;
     const t = setInterval(() => void ask(), 5000);
     return () => clearInterval(t);
-  }, [running, ask]);
+  }, [running, counting, ask]);
   return { guide, error, ask, running };
 }
 

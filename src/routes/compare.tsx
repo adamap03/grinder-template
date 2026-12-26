@@ -6,6 +6,8 @@ import { Loader2, Search } from 'lucide-react';
 import { Shell } from '@/components/Shell';
 import { Button } from '@/components/Button';
 import { cityName, FactText, figures, useCityGuide, type Guide } from '@/components/CityInfo';
+import { CityScores, type CitySettings } from '@/components/CityScore';
+import { cityResult, type CityResult } from '@/lib/city-score.ts';
 import { CRITERIA, CRITERION_KEYS, DEFAULT_WEIGHTS, scoreOf, SECTION_KEYS, SECTIONS, type SectionKey, type Weights } from '@/lib/cities.ts';
 import { supabase } from '@/integrations/supabase/client';
 import { pageHead } from '@/lib/seo';
@@ -13,7 +15,7 @@ import { pageHead } from '@/lib/seo';
 // Compare places (education version only): shortlisted courses ranked by what matters to you, and their cities side by
 // side. Facts come from city research (src/lib/city-research.server.ts).
 export const Route = createFileRoute('/compare')({
-  validateSearch: (s) => z.object({ tab: z.enum(['life', 'careers', 'travel']).optional().catch(undefined) }).parse(s),
+  validateSearch: (s) => z.object({ tab: z.enum(['city', 'life', 'careers', 'travel']).optional().catch(undefined) }).parse(s),
   beforeLoad: () => { if (!isEdu) throw redirect({ to: '/' }); },
   head: () => pageHead({ title: 'Compare places — Grinder', description: 'Quality of life, careers and travel for the places on your shortlist.', path: '/compare' }),
   component: ComparePage,
@@ -30,6 +32,10 @@ function ComparePage() {
   const [weights, setWeights] = useState<Weights | null>(null);
   const w = weights ?? guide?.about.weights ?? DEFAULT_WEIGHTS;
   const ranked = useMemo(() => (guide?.cities ?? []).flatMap((city) => city.courses.map((course) => ({ city, course, notes: city.data?.courses[course.id], ...scoreOf(city.data ?? undefined, course.id, w) }))).sort((a, b) => (b.total ?? -1) - (a.total ?? -1) || a.course.name.localeCompare(b.course.name)), [guide, w]);
+  const [changed, setSettings] = useState<CitySettings | null>(null);
+  const settings = changed ?? guide?.about;
+  const results = useMemo(() => new Map<string, CityResult>(settings ? (guide?.cities ?? []).filter((c) => c.data).map((c) => [c.id, cityResult(c.data!.numbers, c.counted, settings.city_weights, settings.stress)]) : []), [guide, settings]);
+  const order = [...new Set(ranked.filter((r) => r.city.data).map((r) => r.city.id))];
   return (
     <Shell>
       <section className="pt-4">
@@ -46,10 +52,11 @@ function ComparePage() {
             <Research guide={guide} ask={ask} running={running} />
           </div>
           <nav aria-label="Compare" className="mt-6 flex flex-wrap gap-2">
-            {([undefined, ...SECTION_KEYS] as const).map((k) => <Link key={k ?? 'overview'} to="/compare" search={k ? { tab: k } : {}} aria-current={tab === k ? 'page' : undefined} className={`rounded-full px-4 py-1.5 text-sm ${tab === k ? 'bg-primary text-primary-foreground' : 'glass hover:bg-glass-strong'}`}>{k ? SECTIONS[k].label : 'Overview'}</Link>)}
+            {([undefined, 'city', ...SECTION_KEYS] as const).map((k) => <Link key={k ?? 'overview'} to="/compare" search={k ? { tab: k } : {}} aria-current={tab === k ? 'page' : undefined} className={`rounded-full px-4 py-1.5 text-sm ${tab === k ? 'bg-primary text-primary-foreground' : 'glass hover:bg-glass-strong'}`}>{k === 'city' ? 'City score' : k ? SECTIONS[k].label : 'Overview'}</Link>)}
           </nav>
           {!guide.cities.length ? <p className="mt-6 rounded-lg glass p-5 text-sm">No master's degrees or PhDs with a town on your shortlist yet. Add some from <Link to="/" className="underline">Discover</Link>.</p>
-            : tab ? <SideBySide guide={guide} ask={ask} section={tab} ranked={ranked} /> : <Overview ranked={ranked} weights={w} onWeights={setWeights} ask={ask} />}
+            : tab === 'city' ? <CityScores guide={guide} ask={ask} results={results} order={order} settings={{ city_weights: settings!.city_weights, stress: settings!.stress, test: settings!.test }} onSettings={setSettings} />
+            : tab ? <SideBySide guide={guide} ask={ask} section={tab} ranked={ranked} /> : <Overview results={results} test={!!settings?.test} ranked={ranked} weights={w} onWeights={setWeights} ask={ask} />}
         </>
       )}
     </Shell>
@@ -100,7 +107,7 @@ function Research({ guide, ask, running }: { guide: Guide; ask: Ask; running: bo
 type Ranked = { city: Guide['cities'][number]; course: Guide['cities'][number]['courses'][number]; notes: { why: string; next: string; warning: string } | undefined } & ReturnType<typeof scoreOf>;
 const dateOf = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
-function Overview({ ranked, weights, onWeights, ask }: { ranked: Ranked[]; weights: Weights; onWeights: (w: Weights) => void; ask: Ask }) {
+function Overview({ results, test, ranked, weights, onWeights, ask }: { results: Map<string, CityResult>; test: boolean; ranked: Ranked[]; weights: Weights; onWeights: (w: Weights) => void; ask: Ask }) {
   const scored = ranked.filter((r) => r.total != null), open = ranked.filter((r) => r.total == null);
   const sum = CRITERION_KEYS.reduce((n, k) => n + weights[k], 0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -124,6 +131,7 @@ function Overview({ ranked, weights, onWeights, ask }: { ranked: Ranked[]; weigh
               <div className="min-w-0 flex-1 text-sm">
                 <h3 className="font-medium">{/^https?:/.test(r.course.url) ? <a href={r.course.url} target="_blank" rel="noreferrer" className="hover:underline">{r.course.name}</a> : r.course.name}</h3>
                 <p className="text-xs text-muted-foreground">{r.course.provider} · {cityName(r.city)}</p>
+                <CityLine r={results.get(r.city.id)} test={test} />
                 {r.course.tuition && <p className="mt-1 text-xs"><span className="font-medium">Tuition</span><span className="text-muted-foreground"> · {r.course.tuition}</span></p>}
                 {(r.course.deadline || r.course.deadline_note) && <p className="mt-1 text-xs"><span className="font-medium">{r.course.deadline ? `Apply by ${dateOf(r.course.deadline)}` : 'Deadline'}</span>{r.course.deadline_note && <span className="text-muted-foreground"> · {r.course.deadline_note}</span>}</p>}
                 <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">{CRITERION_KEYS.filter((k) => weights[k] > 0).map((k) => <div key={k} className="flex gap-1"><dt className="text-muted-foreground">{CRITERIA[k].label}</dt><dd className="font-medium tabular-nums">{r.parts[k]}</dd></div>)}</dl>
@@ -143,6 +151,13 @@ function Overview({ ranked, weights, onWeights, ask }: { ranked: Ranked[]; weigh
       </div>
     </div>
   );
+}
+
+/** The city's own score beside a course; the ranking does not use it. */
+function CityLine({ r, test }: { r: CityResult | undefined; test: boolean }) {
+  const n = r && (test ? r.stressed : r.total);
+  if (n == null) return null;
+  return <p className="mt-1 text-xs"><Link to="/compare" search={{ tab: 'city' }} className="underline">City score {n} of 100</Link>{test && <span className="text-muted-foreground"> · {r!.passes ? 'passes' : 'does not pass'} the AI stress test</span>}</p>;
 }
 
 function SideBySide({ guide, ask, section, ranked }: { guide: Guide; ask: Ask; section: SectionKey; ranked: Ranked[] }) {

@@ -82,7 +82,7 @@ const Ranks = z.object({
 export async function aboutOf(uid: string): Promise<About> {
   const r = await userClient(uid).from('profiles').select('study').maybeSingle();
   const a = (r.data?.['study'] ?? {}) as Partial<About>;
-  return { ...NO_ABOUT, ...a, weights: { ...NO_ABOUT.weights, ...a.weights } };
+  return { ...NO_ABOUT, ...a, weights: { ...NO_ABOUT.weights, ...a.weights }, city_weights: { ...NO_ABOUT.city_weights, ...a.city_weights }, stress: { ...NO_ABOUT.stress, ...a.stress } };
 }
 export async function saveAbout(uid: string, patch: Partial<About>): Promise<About> {
   const study = { ...(await aboutOf(uid)), ...patch };

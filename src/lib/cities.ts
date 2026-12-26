@@ -2,6 +2,8 @@
 // from them. A city is one record shared by every course taught there, so a fact is stored once. Pure, so browser and
 // server agree. Filled by src/lib/city-research.server.ts. Self-check: scripts/check-cities.ts.
 
+import { CITY_WEIGHTS, STRESS, type CityWeights, type JobKind, type Stress } from './city-score.ts';
+
 /** how: read = on the linked page; estimate = worked out from what was read; unsure = check before relying on it. */
 export type Fact = { text: string; source: string; how: 'read' | 'estimate' | 'unsure' };
 
@@ -21,6 +23,7 @@ export const SECTIONS = {
     ['jobs', 'Job market now', 'Unemployment: this city or region if published, the country, and engineers or architects'],
     ['outlook', 'Economy and construction', 'Growth forecast and construction forecast for the next two years, and the main warning sign'],
     ['pay', 'Starting pay', 'Monthly pay before tax of a new graduate in this field, and how high prices are (EU = 100)'],
+    ['left', 'Left after tax and rent', 'What a new graduate in this field has left each month after income tax and the rent of a one-person flat a newcomer can really get: pay before tax, pay after tax, rent, and the tax year'],
     ['employers', 'Who hires', 'Employers that take graduates of these courses, as named by the university or the employers'],
     ['language', 'Language needed', 'Whether the local language is needed to find work in this field'],
     ['student_work', 'Work and grants while studying', 'Rules and chances of a student job, and student grants that a job can open up'],
@@ -29,6 +32,7 @@ export const SECTIONS = {
   travel: { label: 'Getting there', rows: [
     ['route', 'Route', 'Best door-to-door route from their nearest airport (or another they accept) to campus, with airlines and trains'],
     ['cost', 'Price of a trip', 'Ordinary and Christmas return, everything included with a 20 kg bag'],
+    ['campus', 'Campus', 'Street address and town of the campus where these courses are taught, the address only'],
     ['world', 'Connections', 'Nearest large airport, how far, and roughly how many direct destinations'],
   ] },
 } as const;
@@ -36,7 +40,7 @@ export type SectionKey = keyof typeof SECTIONS;
 export const SECTION_KEYS = Object.keys(SECTIONS) as SectionKey[];
 
 /** Money in EUR so cities can be compared; hours door to campus; trips are returns. */
-export const NUMBERS = ['rent_low', 'rent_high', 'budget_low', 'budget_high', 'trip_hours', 'trip', 'christmas'] as const;
+export const NUMBERS = ['rent_low', 'rent_high', 'budget_low', 'budget_high', 'trip_hours', 'trip', 'christmas', 'net_pay', 'flat_rent', 'price_level'] as const;
 export type Numbers = Record<(typeof NUMBERS)[number], number | null>;
 
 /** What counts, with the starting weight and what 1 and 5 mean. `of`: a fact about the city or about the one course. */
@@ -62,8 +66,8 @@ export type City = {
 };
 
 /** The person's own settings, saved on their profile: used by course research and city research alike. */
-export type About = { citizenship: string; home: string; weights: Weights; compare: string[] };
-export const NO_ABOUT: About = { citizenship: '', home: '', weights: DEFAULT_WEIGHTS, compare: [] };
+export type About = { citizenship: string; home: string; weights: Weights; compare: string[]; city_weights: CityWeights; stress: Stress; test: boolean; job_kinds: JobKind[] };
+export const NO_ABOUT: About = { citizenship: '', home: '', weights: DEFAULT_WEIGHTS, compare: [], city_weights: CITY_WEIGHTS, stress: STRESS, test: true, job_kinds: ['civil'] };
 
 export const cityId = (town: string, country: string) => `${country}@${town.trim()}`;
 /** 1 to 5 in halves, or null when there is nothing to go on (0, empty, not a number). */

@@ -15,8 +15,11 @@ import { SECTOR_LIST, SECTORS as SECTOR_LABEL, sectorKeyOf } from '@/lib/sectors
 import { sameFirm } from '@/lib/firm-key';
 import { CityPanel } from '@/components/CityInfo';
 import { SECTION_KEYS, SECTIONS, type SectionKey } from '@/lib/cities.ts';
+import { joinShortlist, syncShortlist } from '@/lib/app-link.functions';
+import { z } from 'zod';
 
 export const Route = createFileRoute('/shortlist')({
+  validateSearch: (s) => z.object({ course: z.string().max(60).optional().catch(undefined) }).parse(s), // opens that one
   head: () => pageHead({ title: 'Shortlist — Grinder', description: tx("Your shortlisted firms and their job boards."), path: '/shortlist' }),
   component: ShortlistPage,
 });
@@ -38,9 +41,9 @@ const sectorsOf = (f: Firm) => [...new Set(f.tags.split(',').map((s) => s.trim()
 function ShortlistPage() {
   const [rows, setRows] = useState<Firm[] | null>(null);
   // Application tracker rows, to show on each card whether that firm has been applied to (matched by firm name).
-  const [apps, setApps] = useState<{ Company: string; Position?: string | null; Status: string | null; date: string | null }[]>([]);
-  // Education: one university can have several courses here, so the course name must match too.
-  const appsFor = (f: Firm) => apps.filter((a) => (isEdu ? a.Company === (f.provider || f.name) && (a.Position || f.name) === f.name : sameFirm(a.Company, f.name))).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  // null until read. Education: the tracker row says which shortlisted course it is for (src/lib/app-link.ts).
+  const [apps, setApps] = useState<{ Company: string; shortlist_id?: string | null; Status: string | null; date: string | null }[] | null>(null);
+  const appsFor = (f: Firm) => (apps ?? []).filter((a) => (isEdu ? a.shortlist_id === f.id : sameFirm(a.Company, f.name))).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [q, setQ] = useState('');
   const [sector, setSector] = useState('');
@@ -49,18 +52,23 @@ function ShortlistPage() {
   const [adding, setAdding] = useState(false);
   const careers = useServerFn(findCareersPage);
   const toDirectory = useServerFn(addShortlistToDirectory);
+  const sync = useServerFn(syncShortlist);
+  const { course } = Route.useSearch();
+  const loadApps = async () => {
+    const r = await supabase.from('applications').select(isEdu ? 'Company,shortlist_id,Status,date' : 'Company,Status,date');
+    if (r.data) setApps(r.data as unknown as NonNullable<typeof apps>);
+  };
 
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data }) => {
       setSignedIn(!!data.session);
       if (!data.session) return;
-      const [r, ap] = await Promise.all([
-        supabase.from('shortlist').select('*').order('created_at', { ascending: false }),
-        supabase.from('applications').select('Company,Position,Status,date'),
-      ]);
-      setApps((ap.data as unknown as { Company: string; Position?: string | null; Status: string | null; date: string | null }[]) || []);
+      // Education: tracker rows are matched to their course first, so a card never says "Not applied" about one that was.
+      void (isEdu ? sync().catch(() => null) : Promise.resolve()).then(loadApps);
+      const r = await supabase.from('shortlist').select('*').order('created_at', { ascending: false });
       const list = (r.data as unknown as Firm[]) || [];
       setRows(list);
+      setOpen(list.find((f) => f.id === course) ?? null);
       // Firms shortlisted from Discover often have only a website: find their careers / vacancies page so the card
       // opens that instead of the homepage. One at a time; saved on the row.
       const home = (u: string | null) => { try { return !u || new URL(u).pathname.replace(/\/$/, '') === ''; } catch { return true; } };
@@ -125,7 +133,7 @@ function ShortlistPage() {
                   <p className="mt-3 line-clamp-2 text-sm text-muted-foreground">{c.notes || domain}</p>
                   <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                     <span className="truncate">{[c.town, c.deadline && `apply by ${c.deadline}`].filter(Boolean).join(' · ') || '—'}</span>
-                    {(() => {
+                    {apps && (() => {
                       const a = appsFor(c);
                       return a.length
                         ? <span title={a.map((x) => `${x.Status ?? 'Applied'}${x.date ? ` (${x.date.slice(0, 10)})` : ''}`).join(', ')} className="shrink-0 rounded-full bg-primary px-2 py-0.5 font-medium text-primary-foreground">{a[0]!.Status || 'Applied'}{a.length > 1 ? ` · ${a.length} applications` : ''}</span>
@@ -138,7 +146,7 @@ function ShortlistPage() {
           </div>
         </>
       )}
-      {open && <FirmView firm={open} onClose={() => setOpen(null)} onPatch={patch} onRemove={(id) => { setRows((old) => old?.filter((x) => x.id !== id) ?? old); setOpen(null); }} />}
+      {open && <FirmView firm={open} onApplied={loadApps} onClose={() => setOpen(null)} onPatch={patch} onRemove={(id) => { setRows((old) => old?.filter((x) => x.id !== id) ?? old); setOpen(null); }} />}
       {adding && <AddFirm onClose={() => setAdding(false)} onAdded={(f) => { setRows((old) => [f, ...(old || [])]); setAdding(false); setOpen(f); }} />}
     </Shell>
   );
@@ -220,7 +228,7 @@ function Updates({ onOpen, onChecked }: { onOpen: (firmId: string) => void; onCh
   );
 }
 
-function FirmView({ firm, onClose, onPatch, onRemove }: { firm: Firm; onClose: () => void; onPatch: (id: string, p: Partial<Firm>) => void; onRemove: (id: string) => void }) {
+function FirmView({ firm, onApplied, onClose, onPatch, onRemove }: { firm: Firm; onApplied: () => void; onClose: () => void; onPatch: (id: string, p: Partial<Firm>) => void; onRemove: (id: string) => void }) {
   const embedCheck = useServerFn(checkEmbed);
   const read = useServerFn(checkShortlistFirm);
   const [busy, setBusy] = useState(false);
@@ -304,7 +312,7 @@ function FirmView({ firm, onClose, onPatch, onRemove }: { firm: Firm; onClose: (
               </div>
             </fieldset>
             <label className="block text-xs text-muted-foreground">Notes<textarea defaultValue={firm.notes} rows={3} onBlur={(e) => e.target.value !== firm.notes && save({ notes: e.target.value })} className={`${field} mt-1`} /></label>
-            <ApplyBox firm={firm} url={url} />
+            <ApplyBox firm={firm} url={url} onChange={onApplied} />
             <Button onClick={remove} className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs text-destructive"><Trash2 className="h-3.5 w-3.5" />Remove from shortlist</Button>
           </aside>
         </div>
@@ -317,7 +325,7 @@ const APPLY_STATUSES = ['Applying', 'Applied', 'Interviewing', 'No Response', 'A
 type AppRow = { id: string; Position: string | null; Status: string | null; 'Closing Date': string | null; date: string | null };
 
 /** Adds a row to the Application tracker for this firm, and lists the ones already there. */
-function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
+function ApplyBox({ firm, url, onChange }: { firm: Firm; url: string; onChange: () => void }) {
   const [apps, setApps] = useState<AppRow[]>([]);
   // Education: the shortlisted course is what is applied for, at its university; careers: the role is typed in.
   const company = isEdu ? firm.provider || firm.name : firm.name;
@@ -326,9 +334,10 @@ function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
   const [status, setStatus] = useState('Applying');
   const [applied, setApplied] = useState('');
   const [msg, setMsg] = useState('');
+  const joinCourse = useServerFn(joinShortlist);
   useEffect(() => {
-    supabase.from('applications').select('id,Position,Status,Closing Date,date').eq('Company', company).then(({ data }) => setApps((data as unknown as AppRow[]) || []));
-  }, [company]);
+    supabase.from('applications').select('id,Position,Status,Closing Date,date').eq(isEdu ? 'shortlist_id' : 'Company', isEdu ? firm.id : company).then(({ data }) => setApps((data as unknown as AppRow[]) || []));
+  }, [company, firm.id]);
   async function add(e: React.FormEvent) {
     e.preventDefault();
     const today = new Date().toISOString().slice(0, 10);
@@ -337,7 +346,10 @@ function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
       'Closing Date': closing || null, date: applied || (status === 'Applying' ? null : today),
     }).select('id,Position,Status,Closing Date,date').single();
     if (error || !data) { setMsg('Could not add. Please retry.'); return; }
+    // Education: tie the row to this course, which also brings in its fees and results date.
+    if (isEdu) await joinCourse({ data: { application: (data as unknown as AppRow).id, course: firm.id } }).catch(() => null);
     setApps((a) => [...a, data as unknown as AppRow]);
+    onChange();
     setRole(isEdu ? firm.name : ''); setClosing(firm.deadline ?? ''); setApplied(''); setStatus('Applying');
     setMsg('Added to your application tracker.');
     setTimeout(() => setMsg(''), 2500);
@@ -345,6 +357,7 @@ function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
   async function update(id: string, p: Partial<AppRow>) {
     setApps((a) => a.map((x) => (x.id === id ? { ...x, ...p } : x)));
     await supabase.from('applications').update(p).eq('id', id);
+    onChange();
   }
   const field = 'w-full rounded-md border bg-background/70 px-2 py-1.5 text-sm outline-none';
   return (
@@ -360,7 +373,8 @@ function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
           ))}
         </ul>
       )}
-      <form onSubmit={add} className="mt-2 space-y-2">
+      {/* Education: a course is applied for once, so its form goes when it is in the tracker. */}
+      {!(isEdu && apps.length > 0) && <form onSubmit={add} className="mt-2 space-y-2">
         <input required aria-label={tx("Role name")} value={role} onChange={(e) => setRole(e.target.value)} placeholder={tx("Role name")} className={field} />
         <label className="block text-xs text-muted-foreground">Application deadline<input type="date" value={closing} onChange={(e) => setClosing(e.target.value)} className={`${field} mt-1`} /></label>
         <div className="grid grid-cols-2 gap-2">
@@ -369,7 +383,7 @@ function ApplyBox({ firm, url }: { firm: Firm; url: string }) {
         </div>
         <Button type="submit" className="w-full rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Add to tracker</Button>
         {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
-      </form>
+      </form>}
     </section>
   );
 }

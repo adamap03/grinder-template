@@ -126,6 +126,7 @@ if (isEdu) {
   TABLES['study_cities'] = { title: 'Cities', cols: { town: 't', id: 't', user_id: 't', country: 't', data: 'j', counted: 'j', usd: 'n?', checked_at: 't' }, key: ['user_id', 'id'], owner: true };
   TABLES['profiles']!.cols['study'] = 'j';
   TABLES['applications']!.cols['letter_id'] = 't'; // the letter of motivation that goes with it (a cover_letters id)
+  TABLES['applications']!.cols['shortlist_id'] = 't'; // the shortlisted course it is for (src/lib/app-link.ts)
 }
 if (isEdu) for (const [t, e] of Object.entries(EDU_TABLES)) if (!isShared(t)) Object.assign(TABLES[t]!, e);
 // The one Profiles row holds each version's own Discover settings and check times side by side.

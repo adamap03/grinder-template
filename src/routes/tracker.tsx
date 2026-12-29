@@ -14,6 +14,8 @@ import { limits, unansweredAt } from '@/lib/mail-rules.ts';
 import { ApplicationEmails, type Overview } from '@/components/ApplicationEmails';
 import { MOTIVATION } from '@/lib/cover-letter-model';
 import { hrefOf, splitLinks } from '@/lib/tracker-links';
+import { UNLINKED, toCourse } from '@/lib/app-link';
+import { joinShortlist, syncShortlist } from '@/lib/app-link.functions';
 
 export const Route = createFileRoute('/tracker')({
   head: () => pageHead({ title: 'Application Tracker — Grinder', description: 'Every application, its status and outcome.', path: '/tracker' }),
@@ -21,8 +23,9 @@ export const Route = createFileRoute('/tracker')({
 });
 
 // Same columns and order as the Notion "Applications" database (copied from the Job Tracker).
-type App = { id: string; Company: string; Position: string | null; Location: string; date: string | null; 'Closing Date': string | null; Status: string | null; 'Salary Range': string; 'Link(s)': string; 'Interview Date': string | null; Received: string | null; letter_id?: string | null };
+type App = { id: string; Company: string; Position: string | null; Location: string; date: string | null; 'Closing Date': string | null; Status: string | null; 'Salary Range': string; 'Link(s)': string; 'Interview Date': string | null; Received: string | null; letter_id?: string | null; shortlist_id?: string | null };
 type LetterOption = { id: string; name: string; kind: string | null };
+type CourseOption = { id: string; name: string; provider: string };
 const STATUSES = ['Applying', 'Applied', 'Interviewing', 'No Response', 'Accepted', 'Rejected', 'Rejected (unanswered)', 'Pass'];
 // "Applied" turns into "Rejected (unanswered)" on the server (closeUnanswered in src/lib/mail.server.ts), counted from the
 // "application received" email when there is one, else from the date applied; the day is shown under the status.
@@ -87,6 +90,17 @@ function LetterCell({ app, letters, onPick, className }: { app: App; letters: Le
   );
 }
 
+/** Education: the shortlisted courses by university; choosing one brings its details into the tracker. */
+function CoursePick({ label, courses, onPick, disabled, className }: { label: string; courses: CourseOption[]; onPick: (id: string) => void; disabled: boolean; className: string }) {
+  const unis = [...new Set(courses.map((c) => c.provider))].sort((a, b) => a.localeCompare(b));
+  return (
+    <select aria-label={label} value="" disabled={disabled} onChange={(e) => e.target.value && onPick(e.target.value)} className={className}>
+      <option value="">{label}</option>
+      {unis.map((u) => <optgroup key={u} label={u || 'No university'}>{courses.filter((c) => c.provider === u).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
+    </select>
+  );
+}
+
 function TrackerPage() {
   const [rows, setRows] = useState<App[] | null>(null);
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
@@ -106,6 +120,14 @@ function TrackerPage() {
   const areaKey = (r: App) => { const l = (r.Location || '').trim(); return !l ? 'none' : areaOf[l] ?? 'other'; };
   const [error, setError] = useState('');
   const [letters, setLetters] = useState<LetterOption[]>([]); // education: letters of motivation to put next to applications
+  // Education: every application is one of the shortlisted courses (src/lib/app-link.ts keeps both the same).
+  const [courses, setCourses] = useState<CourseOption[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const sync = useServerFn(syncShortlist);
+  const joinCourse = useServerFn(joinShortlist);
+  const onList = (r: App) => courses.some((c) => c.id === r.shortlist_id);
+  const loadCourses = () => supabase.from('shortlist').select('id,name,provider').then((r) => { if (r.data) setCourses(r.data as unknown as CourseOption[]); });
 
   const emails = useServerFn(mailOverview);
   const [mail, setMail] = useState<Overview | null>(null);
@@ -113,6 +135,7 @@ function TrackerPage() {
     // First: anything overdue is closed on the server, so the rows read next are already right.
     const m = await emails().catch(() => null);
     setMail(m);
+    if (isEdu) { await sync().catch(() => setError('Could not compare with your shortlist. Reload to try again.')); await loadCourses(); }
     const r = await supabase.from('applications').select('*').order('created_at', { ascending: false }).order('date', { ascending: false });
     if (r.error) setError('Applications could not load. Please retry.'); else setRows(r.data as App[]);
   }
@@ -149,12 +172,32 @@ function TrackerPage() {
   async function save(id: string, patch: Partial<App>) {
     setRows((old) => old?.map((r) => (r.id === id ? { ...r, ...patch } : r)) ?? old);
     const { error: e } = await supabase.from('applications').update(patch).eq('id', id);
-    if (e) setError('That change was not saved. Please retry.');
+    if (e) { setError('That change was not saved. Please retry.'); return; }
+    if (!isEdu) return;
+    const row = rows?.find((r) => r.id === id), change = toCourse(patch);
+    if (!row || !Object.keys(change).length) return;
+    if (onList(row)) { // the same change on the Shortlist, so the two never differ
+      const s = await supabase.from('shortlist').update(change).eq('id', row.shortlist_id!);
+      if (s.error) setError('Saved here, but not on your shortlist. Reload to try again.'); else await loadCourses();
+    } else if (row.shortlist_id !== UNLINKED && (patch.Company || patch.Position)) { // typed by hand: is it a shortlisted course?
+      if ((await sync().catch(() => null))?.changed) await load();
+    }
+  }
+  async function join(what: { application: string | null; course: string } | { application: string }) {
+    setJoining(true); setError('');
+    const r = await joinCourse({ data: what }).catch(() => null);
+    setJoining(false);
+    if (!r?.ok) { setError(r?.error ?? 'Could not link it to your shortlist. Please retry.'); return; }
+    const app = r.app as unknown as App;
+    await loadCourses();
+    setRows((old) => (old?.some((x) => x.id === app.id) ? old.map((x) => (x.id === app.id ? { ...x, ...app } : x)) : [app, ...(old || [])]));
+    setAdding(false);
   }
   async function add() {
     const { data, error: e } = await supabase.from('applications').insert({ Company: 'New application', Status: 'Applied', date: new Date().toISOString().slice(0, 10) }).select('*').single();
     if (e || !data) { setError('Could not add. Please retry.'); return; }
     setRows((old) => [data as App, ...(old || [])]);
+    setAdding(false);
   }
   async function remove(r: App) {
     if (!confirm(`Delete ${r.Company}? It is moved to the Notion trash.`)) return;
@@ -200,18 +243,34 @@ function TrackerPage() {
             <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg glass px-3"><Search className="h-4 w-4 text-muted-foreground" /><input aria-label="Search applications" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("Search company, position, location…")} className="h-10 flex-1 bg-transparent text-sm outline-none" /></label>
             <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 rounded-lg glass px-3 text-sm"><option value="">All statuses</option>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
             <select aria-label="Filter by location" value={place} onChange={(e) => setPlace(e.target.value)} className="h-10 rounded-lg glass px-3 text-sm"><option value="">All locations</option>{places.map(([k, label, n]) => <option key={k} value={k}>{label} ({n})</option>)}</select>
-            <Button onClick={add} className="flex items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"><Plus className="h-4 w-4" />Add</Button>
+            <Button onClick={() => (isEdu ? setAdding(!adding) : void add())} {...(isEdu ? { 'aria-expanded': adding } : {})} className="flex items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"><Plus className="h-4 w-4" />Add</Button>
           </div>
+          {adding && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg glass p-3 text-sm">
+              <CoursePick label="Choose a course from your shortlist…" courses={courses.filter((c) => !rows.some((r) => r.shortlist_id === c.id))} disabled={joining} onPick={(course) => void join({ application: null, course })} className="h-10 min-w-0 max-w-full flex-1 rounded-lg border bg-background px-3" />
+              {joining && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+              <Button disabled={joining} onClick={add} className="h-10 rounded-lg border px-3">It is not on my shortlist</Button>
+              <p className="w-full text-xs text-muted-foreground">Brings in the university, course, location, deadline, fees, results date and course page where they are known.</p>
+            </div>
+          )}
+          {isEdu && rows.length > 0 && (() => {
+            const off = rows.filter((r) => !onList(r) && r.shortlist_id !== UNLINKED).length;
+            return <p className="mt-2 text-xs text-muted-foreground">{off ? `${off} of ${rows.length} ${rows.length === 1 ? 'application is' : 'applications are'} not matched to a shortlisted course. Choose the course under its name, or add it to your shortlist.` : 'Every application is matched to your shortlist.'} The course, university, location, deadline and status show the same in both places.</p>;
+          })()}
           {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
           <div className="mt-3 overflow-x-auto rounded-lg glass">
             <table className="w-full text-left text-sm">
               <thead className="text-xs text-muted-foreground"><tr>{[...(isEdu ? ['University or provider', 'Course or grant', MOTIVATION] : ['Company', 'Position']), 'Location', 'Date applied', isEdu ? 'Deadline' : 'Closing date', 'Status', isEdu ? 'Fees or funding' : 'Salary Range', 'Link(s)', isEdu ? 'Results date' : 'Interview Date', ''].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead>
               <tbody>
                 {shown.map((r) => (
-                  <tr key={r.id} className="border-t border-border/50 align-top">
+                  <tr key={`${r.id} ${r.shortlist_id ?? ''}`} className="border-t border-border/50 align-top">
                     {/* Widths are set on the cells: styles.css gives every input min-width 0, so theirs has no effect. */}
                     <td className="min-w-36 px-1"><input aria-label="Company" title={r.Company} defaultValue={r.Company} onBlur={(e) => e.target.value !== r.Company && save(r.id, { Company: e.target.value })} className={`${cell} font-medium`} /></td>
-                    <td className="min-w-64 px-1"><input aria-label="Position" title={r.Position ?? ''} defaultValue={r.Position ?? ''} onBlur={(e) => e.target.value !== (r.Position ?? '') && save(r.id, { Position: e.target.value || null })} className={cell} /></td>
+                    <td className="min-w-64 px-1"><input aria-label="Position" title={r.Position ?? ''} defaultValue={r.Position ?? ''} onBlur={(e) => e.target.value !== (r.Position ?? '') && save(r.id, { Position: e.target.value || null })} className={cell} />
+                      {isEdu && (onList(r)
+                        ? <div className="flex items-center gap-2 px-1.5 pb-1 text-[11px] text-muted-foreground"><Link to="/shortlist" search={{ course: r.shortlist_id! }} className="underline hover:text-foreground">On your shortlist</Link><Button onClick={() => save(r.id, { shortlist_id: UNLINKED })} title="Stop keeping this row the same as the shortlisted course" className="hover:text-foreground">Unlink</Button></div>
+                        : <div className="flex items-center gap-1.5 px-1.5 pb-1 text-[11px]"><CoursePick label="Choose from shortlist…" courses={courses} disabled={joining} onPick={(course) => void join({ application: r.id, course })} className="w-32 rounded border border-border bg-transparent py-0.5 text-muted-foreground" /><Button disabled={joining} onClick={() => void join({ application: r.id })} className="shrink-0 rounded border border-border px-1.5 py-0.5 text-muted-foreground hover:text-foreground">Add to shortlist</Button></div>)}
+                    </td>
                     {isEdu && <td className="px-1"><LetterCell app={r} letters={letters} onPick={(letter_id) => save(r.id, { letter_id })} className={cell} /></td>}
                     <td className="min-w-28 px-1"><input aria-label="Location" defaultValue={r.Location} onBlur={(e) => e.target.value !== r.Location && save(r.id, { Location: e.target.value })} className={cell} /></td>
                     <td className="px-1"><input aria-label="Date" type="date" defaultValue={r.date?.slice(0, 10) ?? ''} onChange={(e) => save(r.id, { date: e.target.value || null })} className={cell} /></td>

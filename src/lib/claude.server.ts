@@ -47,7 +47,7 @@ export async function claudeObject<T>(schema: z.ZodType<T>, system: string, prom
 export type Researched<T> = { data: T; seen: Set<string>; usd: number; more: (text: string) => Promise<Researched<T>> };
 /** Web research with a structured answer: Claude searches and opens pages itself until it can fill in the schema. seen =
  *  the addresses its searches and page reads returned; quick = the cheap search model, for plain lookups; more() continues the same conversation (e.g. to fix a link). */
-export async function claudeResearch<T>(schema: z.ZodType<T>, system: string, prompt: string, o: { searches: number; pages: number; quick?: boolean }): Promise<Researched<T>> {
+export async function claudeResearch<T>(schema: z.ZodType<T>, system: string, prompt: string, o: { searches: number; pages: number; quick?: boolean; blocked?: string[] }): Promise<Researched<T>> {
   const json = (await zodSchema(schema as never).jsonSchema) as Parameters<typeof jsonSchemaOutputFormat>[0];
   const messages: Anthropic.Beta.BetaMessageParam[] = [];
   const seen = new Set<string>();
@@ -58,8 +58,8 @@ export async function claudeResearch<T>(schema: z.ZodType<T>, system: string, pr
       const res = await client().beta.messages.stream({
         ...(o.quick ? { model: SEARCH_MODEL } : { ...FALLBACK, model: CLAUDE_MODEL }), max_tokens: 64000, system, messages, cache_control: { type: 'ephemeral' },
         tools: [
-          { type: 'web_search_20260318', name: 'web_search', max_uses: o.searches },
-          { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: o.pages, max_content_tokens: 10000 },
+          { type: 'web_search_20260318', name: 'web_search', max_uses: o.searches, ...(o.blocked ? { blocked_domains: o.blocked } : {}) },
+          { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: o.pages, max_content_tokens: 10000, ...(o.blocked ? { blocked_domains: o.blocked } : {}) },
         ],
         output_config: { effort: 'medium', format: jsonSchemaOutputFormat(json) },
       }).finalMessage().catch(explain);

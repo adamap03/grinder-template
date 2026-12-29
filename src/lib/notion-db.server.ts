@@ -111,7 +111,7 @@ const onPartner = (t: string) => t.startsWith('partner_') || (isEdu && isShared(
 const EDU_TABLES: Record<string, { title: string; names?: Record<string, string> }> = {
   directory_firms: { title: 'Courses and funding', names: { country: 'Country', qs_rank: 'QS world rank', qs_subject: 'QS subject rank', qs_source: 'QS source', tuition_eur: 'Tuition per year (EUR)', tuition: 'Tuition', funding: 'Funding', language: 'Language', deadline_note: 'Deadline note', confirmed: 'Fee and deadline confirmed', provider: 'University or provider', size: 'Details', work_type: 'Subject', sector: 'Type', deadline: 'Deadline', website: 'Course page', specialisms: 'Topics', town: 'Town' } },
   shortlist: { title: 'Shortlist', names: { provider: 'University or provider', deadline: 'Deadline', careers_url: 'Course page', vacancies: 'Openings', vacancy_count: 'Openings count', vacancy_note: 'Openings note' } },
-  applications: { title: 'Applications', names: { Company: 'University or provider', Position: 'Course or grant', 'Salary Range': 'Fees or funding', 'Interview Date': 'Results date' } },
+  applications: { title: 'Applications', names: { Company: 'University or provider', Position: 'Course or grant', 'Salary Range': 'Fees or funding', 'Interview Date': 'Results date', notes: 'Notes' } },
   cover_letters: { title: 'Personal statements' },
   firm_fit: { title: 'Course fit' }, firm_lookups: { title: 'Course lookups' },
   recruiters: { title: 'Admissions and supervisors', names: { agency: 'University', opportunities: 'What they have said' } },
@@ -127,6 +127,7 @@ if (isEdu) {
   TABLES['profiles']!.cols['study'] = 'j';
   TABLES['applications']!.cols['letter_id'] = 't'; // the letter of motivation that goes with it (a cover_letters id)
   TABLES['applications']!.cols['shortlist_id'] = 't'; // the shortlisted course it is for (src/lib/app-link.ts)
+  TABLES['applications']!.cols['notes'] = 't'; // the owner's notes and research links (src/lib/app-notes.ts)
 }
 if (isEdu) for (const [t, e] of Object.entries(EDU_TABLES)) if (!isShared(t)) Object.assign(TABLES[t]!, e);
 // The one Profiles row holds each version's own Discover settings and check times side by side.

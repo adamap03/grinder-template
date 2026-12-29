@@ -78,7 +78,7 @@ function AboutYou({ guide, ask }: { guide: Guide; ask: Ask }) {
         <label className="block text-xs text-muted-foreground">Citizenship (decides fees, health cover and your right to work)<input required minLength={2} maxLength={200} value={form.citizenship} onChange={(e) => { setForm({ ...form, citizenship: e.target.value }); setState(''); }} placeholder="e.g. British and Irish (EU) citizen" className={field} /></label>
         <label className="block text-xs text-muted-foreground">Where you live and your nearest airport<input required minLength={2} maxLength={200} value={form.home} onChange={(e) => { setForm({ ...form, home: e.target.value }); setState(''); }} placeholder="e.g. UK, nearest airport Manchester" className={field} /></label>
         <Button type="submit" disabled={state === 'saving'} className="rounded-lg bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-60">Save</Button>
-        <span aria-live="polite" className="ml-3 text-xs text-muted-foreground">{state === 'saved' ? 'Saved. Course research uses it too. Cities already looked up keep their facts until you look them up again.' : ''}</span>
+        <span aria-live="polite" className="ml-3 text-xs text-muted-foreground">{state === 'saved' ? 'Saved. Find courses uses your citizenship too. Cities already looked up keep their facts until you look them up again.' : ''}</span>
       </form>
     </details>
   );

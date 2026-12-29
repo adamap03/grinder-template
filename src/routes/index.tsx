@@ -6,7 +6,7 @@ import { Building2, ExternalLink, Globe, Loader2, Search, Sparkles, Star } from 
 import { Shell } from '@/components/Shell';
 import { Button } from '@/components/Button';
 import { RegionMap } from '@/components/RegionMap';
-import { FEES, numOrNull, RANKS, StudyResearch } from '@/components/StudyResearch';
+import { CourseSearch, FEES, numOrNull, RANKS } from '@/components/CourseSearch';
 import { placeLabel } from '@/lib/places.ts';
 import { DiscoverSources, describeCrawl } from '@/components/DiscoverSources';
 import { RecentJobs } from '@/components/RecentJobs';
@@ -88,12 +88,12 @@ function DiscoverPage() {
 
   useEffect(() => {
     (async () => {
+      const { data } = await supabase.auth.getSession();
+      if (data.session) setUid(data.session.user.id); // Find courses works before the list has loaded
       const o = await options();
       setOpts(o);
-      const { data } = await supabase.auth.getSession();
       let s: Settings = { sizes: o.defaults.sizes, sectors: o.defaults.sectors, focus: o.defaults.focus, region: '', keywords: [] };
       if (data.session) {
-        setUid(data.session.user.id);
         const [p, sl, ff] = await Promise.all([
           supabase.from('profiles').select('discover').maybeSingle(),
           supabase.from('shortlist').select('id,company_number,name,website'),
@@ -195,10 +195,10 @@ function DiscoverPage() {
   const tierCounts = useMemo(() => [1, 2, 3, 4].map((t) => Object.values(fits).filter((f) => f.tier === t).length), [fits]);
   const areaName = (k: string) => opts?.regions.find((r) => r.key === k)?.label ?? '';
   const regionLabel = isEdu ? placeLabel(settings?.region ?? '', areaName) : areaName(settings?.region ?? '');
-  // Course research saved something: load the list and its ratings again.
+  // A course was added with Find courses: load the list and what is shortlisted again.
   async function reloadFound() {
-    const ff = await supabase.from('firm_fit').select('company_number,tier,score,reason');
-    if (ff.data) setFits(Object.fromEntries(ff.data.map((x) => [String(x['company_number']), { tier: Number(x['tier']), score: x['score'] == null ? null : Number(x['score']), reason: String(x['reason'] ?? '') }])));
+    const r = await supabase.from('shortlist').select('id,company_number,name,website');
+    if (r.data) setSavedRows(r.data as unknown as SavedRow[]);
     setSettings((s) => (s ? { ...s } : s));
   }
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -210,6 +210,7 @@ function DiscoverPage() {
         <p className="mt-2 text-muted-foreground">{tx("Get to know who works where and on what: practices listed in their relevant sector's directory from any sources you add. Type what you are looking for, pick an area on the map, then let Claude read each firm's own website and rate how well it fits.")}</p>
       </section>
 
+      {isEdu && uid && <CourseSearch onSaved={() => void reloadFound()} />}
       {!(settings && opts) && <p role="status" className="mt-10 flex items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading from Notion. The first time after a restart can take a minute.</p>}
       {settings && opts && (
         <section className={`mt-6 grid gap-6 ${isEdu ? 'lg:grid-cols-[minmax(0,480px)_1fr]' : 'lg:grid-cols-[minmax(0,380px)_1fr]'}`}>
@@ -219,7 +220,7 @@ function DiscoverPage() {
               {isEdu ? <Suspense fallback={<p className="py-24 text-center text-xs text-muted-foreground">Loading the map…</p>}><WorldMap regions={opts.regions} counts={res?.counts ?? {}} towns={res?.towns ?? []} selected={settings.region} onSelect={(region) => update({ region })} /></Suspense> : <>
               <RegionMap regions={opts.regions} counts={res?.counts ?? {}} selected={settings.region} onSelect={(region) => update({ region })} />
               <p className="mt-1 text-center text-xs text-muted-foreground">{settings.region ? `Showing ${regionLabel}. Click it again for the whole UK.` : 'Click an area to explore it.'}</p></>}
-              <p className="mt-3 border-t border-border/50 pt-3 text-xs text-muted-foreground">{isEdu ? "Courses and funding come from AI research and from the pages added under each type's Sources. Funding not tied to a place, and online courses, are in the list but not on the map" : "Firms come from the directories added under each sector's Sources"}{opts.istructe ? <>, including <a href="https://www.findanengineer.com/" target="_blank" rel="noreferrer" className="underline">IStructE Find an Engineer</a> (used with permission)</> : ''}.</p>
+              <p className="mt-3 border-t border-border/50 pt-3 text-xs text-muted-foreground">{isEdu ? "Courses and funding come from what you add with Find courses, earlier AI research and the pages added under each type's Sources. Funding not tied to a place, and online courses, are in the list but not on the map" : "Firms come from the directories added under each sector's Sources"}{opts.istructe ? <>, including <a href="https://www.findanengineer.com/" target="_blank" rel="noreferrer" className="underline">IStructE Find an Engineer</a> (used with permission)</> : ''}.</p>
             </div>
           </div>
 
@@ -228,7 +229,7 @@ function DiscoverPage() {
               {/* The search box is the focus: Claude turns it into sectors + name keywords, and ratings judge firms against it. */}
               <form onSubmit={(e) => { e.preventDefault(); void searchFocus(); }} className="flex min-w-[260px] flex-[2] items-center gap-2 rounded-lg bg-glass-strong px-3">
                 <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <input autoFocus aria-label="What are you looking for?" value={focusDraft} onChange={(e) => setFocusDraft(e.target.value)} placeholder="What are you looking for?" className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none" />
+                <input autoFocus aria-label="What are you looking for?" value={focusDraft} onChange={(e) => setFocusDraft(e.target.value)} placeholder={isEdu ? 'Search this list' : 'What are you looking for?'} className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none" />
                 <Button type="submit" disabled={searching || !!rating || focusDraft.trim().length === 1} className="flex shrink-0 items-center gap-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50">
                   {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Search
                 </Button>
@@ -249,7 +250,6 @@ function DiscoverPage() {
               {uid && res && res.firms.some((f) => !fits[f.number]) && !rating && <Button onClick={() => rate(res.firms)} className="flex items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"><Sparkles className="h-4 w-4" />Rate these</Button>}
               {rating && <Button onClick={() => { stop.current = true; }} className="flex items-center gap-2 rounded-lg border px-4 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Rating {rating.done}/{rating.total} · stop</Button>}
             </div>
-              {isEdu && uid && <StudyResearch types={opts.sectors} place={settings.region} onPlace={(region) => update({ region })} onFound={() => void reloadFound()} />}
               <details className="mt-2 rounded-lg glass px-3 py-2 text-sm">
                 <summary className="cursor-pointer font-medium">{tx("Size and sector")}</summary>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">

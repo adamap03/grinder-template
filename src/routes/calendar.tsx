@@ -2,10 +2,11 @@ import { isEdu, tx } from '@/lib/variant.ts';
 import { supabase } from '@/integrations/supabase/client';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { Shell } from '@/components/Shell';
 import { Button } from '@/components/Button';
 import { pageHead } from '@/lib/seo';
+import { addDays, atNoon, DATE_COLS, entriesOf, stepDay, ymd, type DateCol, type DatedApp } from '@/lib/app-dates';
 
 export const Route = createFileRoute('/calendar')({
   head: () => pageHead({ title: 'Calendar — Grinder', description: tx("Application closing dates and interviews, contacts and recruiter correspondence."), path: '/calendar' }),
@@ -14,17 +15,23 @@ export const Route = createFileRoute('/calendar')({
 
 type Contact = { id: string; text: string; link: string | null };
 type Recruiter = { id: string; name: string; agency: string; email: string; phone: string; location_range: string; opportunities: string; notes: string; last_contact: string | null };
-type App = { id: string; Company: string; Position: string | null; Status: string | null; 'Closing Date': string | null; 'Interview Date': string | null };
+// What each tracker date is called here ('Interview Date' holds the results date in the education version).
+const LABEL: Record<DateCol, string> = { date: 'Applied', Received: 'Received', 'Closing Date': isEdu ? 'Deadline' : 'Closes', 'Interview Date': isEdu ? 'Results' : 'Interview' };
+const DAYS = 30;
 
 const field = 'w-full rounded-md border bg-background/60 px-2 py-1 text-sm outline-none';
-const day = (d: Date) => d.toISOString().slice(0, 10);
+const long = (key: string) => atNoon(key).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 function CalendarPage() {
   const [ready, setReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [recruiters, setRecruiters] = useState<Recruiter[]>([]);
-  const [apps, setApps] = useState<App[]>([]);
+  const [apps, setApps] = useState<DatedApp[]>([]);
+  const today = ymd(new Date());
+  const [start, setStart] = useState(today); // first day shown
+  const [focus, setFocus] = useState(''); // the day Previous / Next application went to
+  const [cols, setCols] = useState<DateCol[]>([...DATE_COLS]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -34,10 +41,10 @@ function CalendarPage() {
         const [c, rc, a] = await Promise.all([
           supabase.from('contacts').select('*').order('created_at', { ascending: true }),
           supabase.from('recruiters').select('*').order('created_at', { ascending: false }),
-          supabase.from('applications').select('id,Company,Position,Status,Closing Date,Interview Date'),
+          supabase.from('applications').select('id,Company,Position,Status,date,Received,Closing Date,Interview Date'),
         ]);
         if (c.error || rc.error || a.error) setError('Some of this page could not load. Please retry.');
-        setContacts((c.data as Contact[]) || []); setRecruiters((rc.data as Recruiter[]) || []); setApps((a.data as unknown as App[]) || []);
+        setContacts((c.data as Contact[]) || []); setRecruiters((rc.data as Recruiter[]) || []); setApps((a.data as unknown as DatedApp[]) || []);
       }
       setReady(true);
     });
@@ -58,21 +65,15 @@ function CalendarPage() {
     set((old) => (atEnd ? [...old, data as T] : [data as T, ...old]));
   }
 
-  // Next 30 days: application closing dates and interview dates from the Application tracker.
-  const days = useMemo(() => {
-    const start = new Date(); start.setHours(12, 0, 0, 0);
-    return Array.from({ length: 30 }, (_, i) => {
-      const d = new Date(start); d.setDate(start.getDate() + i);
-      const key = day(d);
-      return {
-        d, key,
-        items: [
-          ...apps.filter((a) => a['Closing Date']?.slice(0, 10) === key && !/Rejected|Pass|Accepted/.test(a.Status ?? '')).map((a) => ({ kind: 'Closes', text: [a.Position, a.Company].filter(Boolean).join(' · ') })),
-          ...apps.filter((a) => a['Interview Date']?.slice(0, 10) === key).map((a) => ({ kind: 'Interview', text: [a.Position, a.Company].filter(Boolean).join(' · ') })),
-        ],
-      };
-    });
-  }, [apps]);
+  // 30 days from `start` (today unless you go back or forward), with every date from the Application tracker.
+  const entries = useMemo(() => entriesOf(apps, cols, today), [apps, cols, today]);
+  const days = Array.from({ length: DAYS }, (_, i) => { const key = addDays(start, i); return { d: atNoon(key), key, items: entries.filter((e) => e.key === key) }; });
+  const end = addDays(start, DAYS - 1);
+  const show = (from: string) => { setStart(from); setFocus(''); };
+  const previous = stepDay(entries, focus || start, -1), next = stepDay(entries, focus || start, 1);
+  // Goes to that day: in view already, it is only marked; otherwise the 30 days start there.
+  const go = (key: string) => { if (key < start || key > end) setStart(key); setFocus(key); };
+  useEffect(() => { if (focus) document.getElementById(`day-${focus}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [focus]);
 
   if (!ready) return <Shell><p className="py-8">Loading…</p></Shell>;
   if (!signedIn) return <Shell><div className="py-8"><h1 className="font-display text-5xl">Calendar</h1><Link to="/resume" className="mt-4 inline-block underline">Sign in to view your calendar</Link></div></Shell>;
@@ -129,14 +130,28 @@ function CalendarPage() {
       </div>
 
       <section aria-labelledby="cal-h" className="mt-6">
-        <h2 id="cal-h" className="text-lg font-semibold">Next 30 days</h2>
-        <p className="text-xs text-muted-foreground">Closing dates and interview dates from your Application tracker. Both are Notion date fields, so they also show in Notion Calendar.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="cal-h" aria-live="polite" className="mr-2 text-lg font-semibold">{start === today ? `Next ${DAYS} days` : `${long(start)} – ${long(end)}`}</h2>
+            <Button aria-label={`Earlier ${DAYS} days`} title={`Earlier ${DAYS} days`} onClick={() => show(addDays(start, -DAYS))} className="rounded-md border p-1.5"><ChevronLeft className="h-4 w-4" /></Button>
+            <Button disabled={start === today && !focus} onClick={() => show(today)} className="rounded-md border px-3 py-1 text-sm disabled:opacity-50">Today</Button>
+            <Button aria-label={`Later ${DAYS} days`} title={`Later ${DAYS} days`} onClick={() => show(addDays(start, DAYS))} className="rounded-md border p-1.5"><ChevronRight className="h-4 w-4" /></Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={!previous} title={previous ? long(previous) : 'Nothing earlier'} onClick={() => previous && go(previous)} className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"><ChevronLeft className="h-4 w-4" />Previous application</Button>
+            <Button disabled={!next} title={next ? long(next) : 'Nothing later'} onClick={() => next && go(next)} className="flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm disabled:opacity-50">Next application<ChevronRight className="h-4 w-4" /></Button>
+          </div>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {DATE_COLS.map((c) => <label key={c} className="flex items-center gap-1.5"><input type="checkbox" checked={cols.includes(c)} onChange={() => setCols((old) => DATE_COLS.filter((x) => (x === c ? !old.includes(c) : old.includes(x))))} />{LABEL[c]}</label>)}
+          <span className="text-xs text-muted-foreground">Dates from your Application tracker. Previous and Next stop at each day with a ticked date.</span>
+        </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5 lg:grid-cols-7">
           {days.map(({ d, key, items }) => (
-            <div key={key} className={`min-h-24 rounded-lg p-2 text-xs ${items.length ? 'glass' : 'border border-border/40'}`}>
-              <div className={`font-medium ${d.getDay() === 0 || d.getDay() === 6 ? 'text-muted-foreground' : ''}`}>{d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</div>
+            <div key={key} id={`day-${key}`} className={`min-h-24 rounded-lg p-2 text-xs ${items.length ? 'glass' : 'border border-border/40'} ${key === focus ? 'outline-2 outline-primary' : ''}`}>
+              <div className={`font-medium ${d.getDay() === 0 || d.getDay() === 6 ? 'text-muted-foreground' : ''}`}>{d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}{key === today && <span className="ml-1 rounded bg-primary px-1 text-primary-foreground">Today</span>}</div>
               <ul className="mt-1 space-y-1">
-                {items.map((it, i) => <li key={i} className="rounded bg-background/70 px-1.5 py-1"><span className="font-semibold">{it.kind}:</span> {it.text}</li>)}
+                {items.map((it, i) => <li key={i} className="rounded bg-background/70 px-1.5 py-1"><span className="font-semibold">{LABEL[it.col]}:</span> {it.text}</li>)}
               </ul>
             </div>
           ))}

@@ -34,8 +34,9 @@ const TABLES: Record<string, Spec> = {
   // Old CVs (Resume page, "Resume history") and old cover letters (Preparation, "Past cover letters"), uploaded by hand.
   resume_history: { title: 'Resume history', cols: { name: 't', id: 't', user_id: 't', date: 'd', file: 'f', notes: 't', text: 't', created_at: 't' }, key: ['id'], owner: true, defaults: { notes: '', text: '' } },
   // Cover letters made in the app (Preparation > Create new cover letter) have data (the letter) and no file; text = the
-  // letter as plain text, also read once from uploaded files so new drafts can draw on similar past letters.
-  cover_letters: { title: 'Past cover letters', cols: { name: 't', id: 't', user_id: 't', date: 'd', file: 'f', notes: 't', text: 't', data: 'j', parsed: 'j', created_at: 't', updated_at: 't' }, key: ['id'], owner: true, defaults: { notes: '', text: '' } },
+  // letter as plain text, also read once from uploaded files so new drafts can draw on similar past letters. kind =
+  // 'Letter of motivation' (MOTIVATION in cover-letter-model.ts) lists it under that heading in the education version.
+  cover_letters: { title: 'Past cover letters', cols: { name: 't', id: 't', user_id: 't', date: 'd', file: 'f', notes: 't', text: 't', data: 'j', parsed: 'j', kind: 's', created_at: 't', updated_at: 't' }, key: ['id'], owner: true, defaults: { notes: '', text: '' }, options: { kind: [['Letter of motivation', 'blue']] } },
   // Engineering job search (Scotland first): shortlist from Discover, applications, preparation, contacts, profile.
   shortlist: { title: 'Shortlist', cols: { name: 't', id: 't', user_id: 't', company_number: 't', town: 't', postcode: 't', website: 'u', careers_url: 'u', summary: 't', sic: 't', size: 't', notes: 't', tags: 't', vacancy_count: 'n?', vacancies: 'j', vacancy_note: 't', checked_at: 't?', embeddable: 't', provider: 't', deadline: 't', created_at: 't' }, key: ['user_id', 'company_number'], owner: true, defaults: { provider: '', deadline: '', town: '', postcode: '', summary: '', sic: '', size: '', notes: '', tags: '', vacancies: [], vacancy_note: '', embeddable: '' } },
   firm_fit: { title: 'Firm fit', cols: { name: 't', id: 't', user_id: 't', company_number: 't', tier: 'n?', score: 'n?', reason: 't', scored_at: 't' }, key: ['user_id', 'company_number'], owner: true, defaults: { reason: '' } },
@@ -110,7 +111,7 @@ const onPartner = (t: string) => t.startsWith('partner_') || (isEdu && isShared(
 const EDU_TABLES: Record<string, { title: string; names?: Record<string, string> }> = {
   directory_firms: { title: 'Courses and funding', names: { country: 'Country', qs_rank: 'QS world rank', qs_subject: 'QS subject rank', qs_source: 'QS source', tuition_eur: 'Tuition per year (EUR)', tuition: 'Tuition', funding: 'Funding', language: 'Language', deadline_note: 'Deadline note', confirmed: 'Fee and deadline confirmed', provider: 'University or provider', size: 'Details', work_type: 'Subject', sector: 'Type', deadline: 'Deadline', website: 'Course page', specialisms: 'Topics', town: 'Town' } },
   shortlist: { title: 'Shortlist', names: { provider: 'University or provider', deadline: 'Deadline', careers_url: 'Course page', vacancies: 'Openings', vacancy_count: 'Openings count', vacancy_note: 'Openings note' } },
-  applications: { title: 'Applications', names: { Company: 'University or provider', Position: 'Course or grant', 'Salary Range': 'Fees or funding' } },
+  applications: { title: 'Applications', names: { Company: 'University or provider', Position: 'Course or grant', 'Salary Range': 'Fees or funding', 'Interview Date': 'Results date' } },
   cover_letters: { title: 'Personal statements' },
   firm_fit: { title: 'Course fit' }, firm_lookups: { title: 'Course lookups' },
   recruiters: { title: 'Admissions and supervisors', names: { agency: 'University', opportunities: 'What they have said' } },
@@ -124,6 +125,7 @@ if (isEdu) {
   // Quality of life, careers and travel per city (src/lib/city-research.server.ts), and what those are judged by.
   TABLES['study_cities'] = { title: 'Cities', cols: { town: 't', id: 't', user_id: 't', country: 't', data: 'j', counted: 'j', usd: 'n?', checked_at: 't' }, key: ['user_id', 'id'], owner: true };
   TABLES['profiles']!.cols['study'] = 'j';
+  TABLES['applications']!.cols['letter_id'] = 't'; // the letter of motivation that goes with it (a cover_letters id)
 }
 if (isEdu) for (const [t, e] of Object.entries(EDU_TABLES)) if (!isShared(t)) Object.assign(TABLES[t]!, e);
 // The one Profiles row holds each version's own Discover settings and check times side by side.
@@ -532,12 +534,12 @@ async function storeInNotion(buf: Buffer, name: string, type: string): Promise<{
 }
 
 /** Stores an old CV (Resume history) or cover letter (Past cover letters) for the signed-in user. */
-export async function uploadDocument(uid: string, name: string, type: string, base64: string, table: 'resume_history' | 'cover_letters', date: string | null): Promise<DbResult> {
+export async function uploadDocument(uid: string, name: string, type: string, base64: string, table: 'resume_history' | 'cover_letters', date: string | null, extra: Record<string, unknown> = {}): Promise<DbResult> {
   const buf = Buffer.from(base64, 'base64');
   if (buf.length > 5 * 1024 * 1024) return fail('The file is larger than 5 MB, the most Notion stores per file.');
   const up = await storeInNotion(buf, name, type);
   if (typeof up === 'string') return fail(up);
-  const row = await serial(() => createRow(table, { name, user_id: uid, date, file: { upload: up.id, name } }));
+  const row = await serial(() => createRow(table, { ...extra, name, user_id: uid, date, file: { upload: up.id, name } }));
   return { data: { id: row['id'], name, date }, error: null };
 }
 /** A fresh link (Notion file links expire after an hour) to the file on one of the user's rows, or null. */

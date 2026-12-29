@@ -11,7 +11,7 @@ export type MailEntry = {
 };
 
 const dbOf = async (uid: string) => (await import('@/integrations/supabase/client.server')).userClient(uid);
-const appsOf = async (uid: string) => ((await (await dbOf(uid)).from('applications').select('id,Company,Position,Status,date,Received')).data ?? []) as unknown as AppRow[];
+const appsOf = async (uid: string) => ((await (await dbOf(uid)).from('applications').select('id,Company,Position,Status,date,Received,Interview Date')).data ?? []) as unknown as AppRow[];
 
 /** The account the mailbox belongs to: this copy's owner (its first admin), or null before anyone has signed up. */
 export async function ownerId(): Promise<string | null> {

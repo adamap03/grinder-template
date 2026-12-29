@@ -1,7 +1,9 @@
 // Old CVs and cover letters uploaded in the app, each kind in its own Notion table (files up to 5 MB live in Notion).
+import { MOTIVATION } from './cover-letter-model';
+import { isEdu } from './variant.ts';
 
 export type Doc = { id: string; name: string; date: string | null; url: string; created: boolean }; // created = made in the app (no file)
-export type Kind = 'CV' | 'Cover letter';
+export type Kind = 'CV' | 'Cover letter' | typeof MOTIVATION;
 export const tableOf = (kind: Kind) => (kind === 'CV' ? 'resume_history' : 'cover_letters') as 'resume_history' | 'cover_letters';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -27,10 +29,12 @@ export function dateOf(name: string): string | null {
 export async function listDocs(uid: string, kind: Kind): Promise<Doc[]> {
   const { userClient } = await import('@/integrations/supabase/client.server');
   const r = await userClient(uid).from(tableOf(kind)).select('*');
-  return (r.data ?? []).map((d) => ({ id: String(d['id']), name: String(d['name']), date: (d['date'] as string | null) ?? (String(d['created_at'] ?? '').slice(0, 10) || null), url: String(d['file'] ?? ''), created: !d['file'] && !!(d['data'] as { paragraphs?: unknown } | null)?.paragraphs }));
+  // Education lists letters of motivation on their own; careers has one list of letters.
+  const listed = (d: Record<string, unknown>) => kind === 'CV' || !isEdu || (d['kind'] === MOTIVATION) === (kind === MOTIVATION);
+  return (r.data ?? []).filter(listed).map((d) => ({ id: String(d['id']), name: String(d['name']), date: (d['date'] as string | null) ?? (String(d['created_at'] ?? '').slice(0, 10) || null), url: String(d['file'] ?? ''), created: !d['file'] && !!(d['data'] as { paragraphs?: unknown } | null)?.paragraphs }));
 }
 
-export async function editDoc(uid: string, kind: Kind, id: string, patch: { name?: string; date?: string | null }) {
+export async function editDoc(uid: string, kind: Kind, id: string, patch: { name?: string; date?: string | null; kind?: string | null }) {
   const { userClient } = await import('@/integrations/supabase/client.server');
   await userClient(uid).from(tableOf(kind)).update(patch).eq('id', id);
 }
@@ -57,21 +61,21 @@ async function fileText(url: string): Promise<string> {
 }
 
 /** The user's past cover letters with their text, newest first. Text of uploaded files is read once and saved on the
- *  row (at most `extract` files per call, so a first run stays quick). */
-export async function pastLetters(uid: string, limit = 12, extract = 6): Promise<{ id: string; name: string; date: string | null; text: string }[]> {
+ *  row (at most `extract` files per call, so a first run stays quick). Letters of the kind `first` come before others. */
+export async function pastLetters(uid: string, first = '', limit = 12, extract = 6): Promise<{ id: string; name: string; date: string | null; text: string }[]> {
   const { userClient } = await import('@/integrations/supabase/client.server');
   const { freshFileUrl } = await import('./notion-db.server');
   const db = userClient(uid);
   const rows = ((await db.from('cover_letters').select('*')).data ?? [])
-    .map((d) => ({ id: String(d['id']), name: String(d['name']), date: (d['date'] as string | null) ?? null, text: String(d['text'] ?? ''), file: !!d['file'] }))
-    .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+    .map((d) => ({ id: String(d['id']), name: String(d['name']), date: (d['date'] as string | null) ?? null, text: String(d['text'] ?? ''), file: !!d['file'], first: !!first && d['kind'] === first }))
+    .sort((a, b) => Number(b.first) - Number(a.first) || (b.date ?? '').localeCompare(a.date ?? ''))
     .slice(0, limit);
   for (const r of rows.filter((r) => !r.text && r.file).slice(0, extract)) {
     const url = await freshFileUrl('cover_letters', uid, r.id);
     r.text = url ? (await fileText(url)).slice(0, 20000) : '';
     if (r.text) await db.from('cover_letters').update({ text: r.text }).eq('id', r.id);
   }
-  return rows.map(({ file: _f, ...r }) => r);
+  return rows.map(({ file: _f, first: _k, ...r }) => r);
 }
 
 /** One uploaded CV or cover letter: its name, a fresh file link, and its text (read from the file once, then saved on

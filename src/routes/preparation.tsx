@@ -14,7 +14,7 @@ import { NotesDatabase } from '@/components/NotesDatabase';
 import { CoverLetterCreator } from '@/components/CoverLetterCreator';
 
 export const Route = createFileRoute('/preparation')({
-  validateSearch: (s) => z.object({ company: z.string().optional(), url: z.string().optional(), id: z.string().optional(), tab: z.enum(['quiz', 'answers', 'questions', 'letters', 'create']).optional(), letter: z.string().max(60).optional() }).parse(s),
+  validateSearch: (s) => z.object({ company: z.string().optional(), url: z.string().optional(), id: z.string().optional(), tab: z.enum(['quiz', 'answers', 'questions', 'letters', 'create', 'motivation']).optional(), letter: z.string().max(60).optional() }).parse(s),
   head: () =>
     pageHead({
       title: 'Preparation — Grinder',
@@ -24,7 +24,7 @@ export const Route = createFileRoute('/preparation')({
   component: PreparationPage,
 });
 
-const TABS = [['quiz', 'Fit quiz'], ['answers', 'Repeatable answers'], ['questions', 'Common interview questions'], ['create', tx("Cover letters")]] as const;
+const TABS = [['quiz', 'Fit quiz'], ['answers', 'Repeatable answers'], ['questions', 'Common interview questions'], ['create', tx("Cover letters")], ...(isEdu ? [['motivation', 'Letters of motivation']] as const : [])] as const;
 
 function PreparationPage() {
   const { tab = 'quiz', letter } = Route.useSearch();
@@ -39,7 +39,7 @@ function PreparationPage() {
         </nav>
       </div>
       {/* 'letters' (the old Past cover letters tab, now part of Cover letters) still opens Cover letters for old links. */}
-      {tab === 'create' || tab === 'letters' ? <CoverLetterCreator letterId={letter} /> : tab === 'quiz' ? <QuizPage /> : tab === 'answers'
+      {tab === 'create' || tab === 'letters' ? <CoverLetterCreator key="create" letterId={letter} /> : tab === 'motivation' ? <CoverLetterCreator key="motivation" letterId={letter} motivation /> : tab === 'quiz' ? <QuizPage /> : tab === 'answers'
         ? <NotesDatabase table="answers" titleCol="title" titleLabel="Prompt or topic" intro={tx("Answers you have already written for applications. Copy, adapt and reuse them.")} />
         : <NotesDatabase table="interview_questions" titleCol="question" titleLabel="Question" intro={tx("Common interview questions with your prepared answers.")} />}
     </Shell>

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
-import { Copy, ExternalLink, Loader2, Trash2, Upload } from 'lucide-react';
+import { ArrowRightLeft, Copy, ExternalLink, Loader2, Trash2, Upload } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/Button';
+import { MOTIVATION } from '@/lib/cover-letter-model';
+import { isEdu } from '@/lib/variant.ts';
 import { editDocument, listDocuments, openDocument, removeDocument, uploadDocumentFn } from '@/lib/documents.functions';
 
 type Doc = Awaited<ReturnType<typeof listDocuments>>[number];
@@ -19,7 +21,7 @@ const toBase64 = (buf: ArrayBuffer) => {
 /** onUse: adds a "Duplicate" button (an editable copy opens; the original stays as it is).
  *  onOpen: Open shows an uploaded file there (the creator's left panel) instead of in a new tab.
  *  onSelect: the timeline dots become buttons that pick which document is shown there; selectedId is filled in. */
-export function DocumentHistory({ kind, title, intro, className = 'mt-8', onUse, onOpen, onSelect, selectedId }: { kind: 'CV' | 'Cover letter'; title: string; intro: string; className?: string; onUse?: ((d: Doc) => void) | undefined; onOpen?: ((d: Doc) => void) | undefined; onSelect?: ((d: Doc) => void) | undefined; selectedId?: string | undefined }) {
+export function DocumentHistory({ kind, title, intro, className = 'mt-8', onUse, onOpen, onSelect, onMoved, selectedId }: { kind: 'CV' | 'Cover letter' | typeof MOTIVATION; title: string; intro: string; className?: string; onUse?: ((d: Doc) => void) | undefined; onOpen?: ((d: Doc) => void) | undefined; onSelect?: ((d: Doc) => void) | undefined; onMoved?: (() => void) | undefined; selectedId?: string | undefined }) {
   const list = useServerFn(listDocuments);
   const upload = useServerFn(uploadDocumentFn);
   const remove = useServerFn(removeDocument);
@@ -58,7 +60,7 @@ export function DocumentHistory({ kind, title, intro, className = 'mt-8', onUse,
   // Open a blank tab straight away (so it is not blocked as a pop-up), then point it at a fresh file link.
   async function view(d: Doc) {
     // Letters made in the app have no file: open them in the cover letter creator.
-    if (d.created) { void navigate({ to: '/preparation', search: { tab: 'create', letter: d.id } }); return; }
+    if (d.created) { void navigate({ to: '/preparation', search: { tab: kind === MOTIVATION ? 'motivation' : 'create', letter: d.id } }); return; }
     if (onOpen) { onOpen(d); return; }
     const w = window.open('about:blank', '_blank');
     const r = await open({ data: { kind, id: d.id } }).catch(() => ({ url: null }));
@@ -71,6 +73,15 @@ export function DocumentHistory({ kind, title, intro, className = 'mt-8', onUse,
     if (patch.date !== undefined && patch.date === d.date) return;
     setDocs((old) => old?.map((x) => (x.id === d.id ? { ...x, ...patch } : x)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')) ?? old);
     await edit({ data: { kind, id: d.id, ...patch } });
+  }
+  // Education: the same letter, listed under the other heading.
+  const other = !isEdu || kind === 'CV' ? null : kind === MOTIVATION ? { kind: 'Cover letter' as const, name: 'Personal statements' } : { kind: MOTIVATION, name: 'Letters of motivation' } as const;
+  async function moveOver(d: Doc) {
+    if (!other) return;
+    setDocs((old) => old?.filter((x) => x.id !== d.id) ?? old);
+    const r = await edit({ data: { kind, id: d.id, moveTo: other.kind } }).catch(() => null);
+    if (!r) { setError(`${d.name} could not be moved. Please retry.`); await load(); return; }
+    onMoved?.();
   }
   async function drop(d: Doc) {
     if (!confirm(`Remove ${d.name}? It is moved to the Notion trash.`)) return;
@@ -107,6 +118,7 @@ export function DocumentHistory({ kind, title, intro, className = 'mt-8', onUse,
                 <input aria-label={`Name of ${d.name}`} defaultValue={d.name} onBlur={(e) => void change(d, { name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} title={d.name} className="grow basis-48 rounded border border-transparent bg-transparent px-1 font-medium hover:border-border focus:border-border" />
                 <Button aria-label={`Open ${d.name} in a new tab`} onClick={() => void view(d)} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs"><ExternalLink className="h-3.5 w-3.5" />{d.created ? 'Edit' : 'Open'}</Button>
                 {onUse && <Button aria-label={`Duplicate ${d.name} as an editable copy`} onClick={() => onUse(d)} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs"><Copy className="h-3.5 w-3.5" />Duplicate</Button>}
+                {other && <Button aria-label={`Move ${d.name} to ${other.name}`} title={`Move to ${other.name}`} onClick={() => void moveOver(d)} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs"><ArrowRightLeft className="h-3.5 w-3.5" />Move</Button>}
                 {ready?.id === d.id && <a href={ready.url} target="_blank" rel="noreferrer" onClick={() => setReady(null)} className="text-xs text-primary underline">Your browser blocked the new tab: click to open</a>}
                 {<Button aria-label={`Remove ${d.name}`} onClick={() => drop(d)} className="p-1 text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>}
               </div>

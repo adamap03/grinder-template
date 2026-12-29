@@ -54,7 +54,7 @@ export const EDU_TEXT: Record<string, string> = {
   "Firm or organisation name": "Course, scholarship or grant name",
   "Job board / vacancies page link (https://…)": "Its page (https://…)",
   "Search company, position, location…": "Search university, course, location…",
-  "Application closing dates and interviews, contacts and recruiter correspondence.": "Application deadlines and interviews, contacts, and admissions correspondence.",
+  "Application closing dates and interviews, contacts and recruiter correspondence.": "Application dates, deadlines and results, contacts, and admissions correspondence.",
   "Mentors, people to reach out to and learn from, and careers to follow.": "Supervisors, tutors, referees and people to learn from.",
   "Recruiter correspondence ": "Admissions and supervisor correspondence ",
   "New recruiter": "New contact",

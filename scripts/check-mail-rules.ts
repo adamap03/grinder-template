@@ -60,4 +60,7 @@ const t = (o: Partial<AppRow>, day: string, edu = false) => isUnanswered({ Statu
 assert.deepEqual([t({ date: '2026-12-01', Received: '2026-12-05' }, '2026-12-18'), t({ date: '2026-12-01', Received: '2026-12-05' }, '2026-12-19')], [false, true]);
 assert.deepEqual([t({ date: '2026-12-01' }, '2026-12-15'), t({ date: '2026-12-01' }, '2026-12-16')], [false, true]);
 assert.deepEqual([t({ date: '2026-12-01' }, '2026-12-30', true), t({}, '2027-12-30')], [false, false]);
+// A known results date (kept under 'Interview Date' in education) holds the clock until two weeks after it; careers ignores it
+const res = { date: '2026-12-28', 'Interview Date': '2027-04-01' };
+assert.deepEqual([t(res, '2027-03-30', true), t(res, '2027-04-14', true), t(res, '2027-04-16', true), t(res, '2027-01-20')], [false, false, true, true]);
 console.log('mail rules ok');

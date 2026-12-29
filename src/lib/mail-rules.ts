@@ -4,7 +4,7 @@
 import { firmKey } from './firm-key.ts';
 
 export type Mail = { id: string; from: string; address: string; subject: string; body: string; received: string };
-export type AppRow = { id: string; Company: string; Position: string | null; Status: string | null; date: string | null; Received: string | null };
+export type AppRow = { id: string; Company: string; Position: string | null; Status: string | null; date: string | null; Received: string | null; 'Interview Date'?: string | null };
 export type Kind = 'received' | 'rejected' | 'interview';
 export type Decision = { kind: Kind; app: AppRow | null; sure: boolean; patch: Partial<AppRow> | null };
 
@@ -13,12 +13,14 @@ export type Decision = { kind: Kind; app: AppRow | null; sure: boolean; patch: P
 export const limits = (education: boolean) => (education ? { received: 84, applied: 84 } : { received: 14, applied: 15 });
 export const DAY = 864e5;
 const at = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00`).getTime();
-/** The day an "Applied" row turns into "Rejected (unanswered)" (ms), or null when it has no date to count from. */
-export function unansweredAt(r: Pick<AppRow, 'date' | 'Received'>, education: boolean): number | null {
+/** The day an "Applied" row turns into "Rejected (unanswered)" (ms), or null when it has no date to count from.
+ *  Education: 'Interview Date' holds the results date there, and silence means nothing until two weeks after it. */
+export function unansweredAt(r: Pick<AppRow, 'date' | 'Received' | 'Interview Date'>, education: boolean): number | null {
   const l = limits(education);
-  return r.Received ? at(r.Received) + l.received * DAY : r.date ? at(r.date) + l.applied * DAY : null;
+  const due = r.Received ? at(r.Received) + l.received * DAY : r.date ? at(r.date) + l.applied * DAY : null;
+  return due != null && education && r['Interview Date'] ? Math.max(due, at(r['Interview Date']) + 14 * DAY) : due;
 }
-export function isUnanswered(r: Pick<AppRow, 'Status' | 'date' | 'Received'>, education: boolean, now = Date.now()): boolean {
+export function isUnanswered(r: Pick<AppRow, 'Status' | 'date' | 'Received' | 'Interview Date'>, education: boolean, now = Date.now()): boolean {
   const t = unansweredAt(r, education);
   return r.Status === 'Applied' && t != null && now >= t;
 }
@@ -105,7 +107,7 @@ export function patchFor(kind: Kind, app: AppRow, received: string, education: b
   const day = received.slice(0, 10), patch: Partial<AppRow> = { Received: day };
   if (!app.Status || app.Status === 'Applying') Object.assign(patch, { Status: 'Applied' }, app.date ? {} : { date: day });
   // Marked unanswered too early: the clock starts at this email.
-  if (app.Status === 'Rejected (unanswered)' && !isUnanswered({ Status: 'Applied', date: app.date, Received: day }, education, now)) patch.Status = 'Applied';
+  if (app.Status === 'Rejected (unanswered)' && !isUnanswered({ ...app, Status: 'Applied', Received: day }, education, now)) patch.Status = 'Applied';
   return patch;
 }
 

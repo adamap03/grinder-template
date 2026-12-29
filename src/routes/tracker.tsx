@@ -2,7 +2,7 @@ import { isEdu, tx } from '@/lib/variant.ts';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
-import { Loader2, Plus, Search, Trash2 } from 'lucide-react';
+import { ExternalLink, FileText, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { Shell } from '@/components/Shell';
 import { Button } from '@/components/Button';
 import { supabase } from '@/integrations/supabase/client';
@@ -12,6 +12,8 @@ import { locationAreas } from '@/lib/firms.functions';
 import { mailOverview } from '@/lib/mail.functions';
 import { limits, unansweredAt } from '@/lib/mail-rules.ts';
 import { ApplicationEmails, type Overview } from '@/components/ApplicationEmails';
+import { MOTIVATION } from '@/lib/cover-letter-model';
+import { hrefOf, splitLinks } from '@/lib/tracker-links';
 
 export const Route = createFileRoute('/tracker')({
   head: () => pageHead({ title: 'Application Tracker — Grinder', description: 'Every application, its status and outcome.', path: '/tracker' }),
@@ -19,7 +21,8 @@ export const Route = createFileRoute('/tracker')({
 });
 
 // Same columns and order as the Notion "Applications" database (copied from the Job Tracker).
-type App = { id: string; Company: string; Position: string | null; Location: string; date: string | null; 'Closing Date': string | null; Status: string | null; 'Salary Range': string; 'Link(s)': string; 'Interview Date': string | null; Received: string | null };
+type App = { id: string; Company: string; Position: string | null; Location: string; date: string | null; 'Closing Date': string | null; Status: string | null; 'Salary Range': string; 'Link(s)': string; 'Interview Date': string | null; Received: string | null; letter_id?: string | null };
+type LetterOption = { id: string; name: string; kind: string | null };
 const STATUSES = ['Applying', 'Applied', 'Interviewing', 'No Response', 'Accepted', 'Rejected', 'Rejected (unanswered)', 'Pass'];
 // "Applied" turns into "Rejected (unanswered)" on the server (closeUnanswered in src/lib/mail.server.ts), counted from the
 // "application received" email when there is one, else from the date applied; the day is shown under the status.
@@ -43,6 +46,47 @@ const VARS = `.tracker-viz{--o-1:#2a78d6;--o-2:#eb6834;--o-3:#1baf7a;--o-4:#eda1
 @media (prefers-color-scheme: dark){:root:where(:not([data-theme="light"])) .tracker-viz{--o-1:#3987e5;--o-2:#d95926;--o-3:#199e70;--o-4:#c98500;--o-5:#d55181}}
 :root[data-theme="dark"] .tracker-viz,.dark .tracker-viz{--o-1:#3987e5;--o-2:#d95926;--o-3:#199e70;--o-4:#c98500;--o-5:#d55181}`;
 
+/** One box per link, each with its own open and remove buttons. Enter in the new box saves it and starts another. */
+function LinksCell({ value, onSave, className }: { value: string; onSave: (v: string) => void; className: string }) {
+  const [adding, setAdding] = useState(false);
+  const links = splitLinks(value);
+  const commit = (next: string[]) => { const v = splitLinks(next.join('\n')).join('\n'); if (v !== value) onSave(v); };
+  const icon = 'shrink-0 rounded p-1 text-muted-foreground';
+  return (
+    <div className="min-w-[13rem] space-y-1 pb-1">
+      {links.map((l, i) => {
+        const href = hrefOf(l);
+        return (
+          <div key={`${i} ${l}`} className="flex items-center rounded border border-border/60">
+            <input aria-label={`Link ${i + 1}`} title={l} defaultValue={l} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} onBlur={(e) => e.target.value !== l && commit(links.map((x, n) => (n === i ? e.target.value : x)))} className={`${className} min-w-0 flex-1 truncate`} />
+            {href && <a href={href} target="_blank" rel="noreferrer" aria-label={`Open link ${i + 1}`} title="Open in a new tab" className={`${icon} hover:text-foreground`}><ExternalLink className="h-3.5 w-3.5" /></a>}
+            <Button aria-label={`Remove link ${i + 1}`} title="Remove" onClick={() => commit(links.filter((_, n) => n !== i))} className={`${icon} hover:text-destructive`}><X className="h-3.5 w-3.5" /></Button>
+          </div>
+        );
+      })}
+      {adding
+        ? <input autoFocus aria-label="New link" placeholder="Paste a link, then Enter" className={`${className} border-border bg-background`}
+            onKeyDown={(e) => { const box = e.currentTarget; if (e.key === 'Enter' && box.value.trim()) { commit([...links, box.value]); box.value = ''; } else if (e.key === 'Enter' || e.key === 'Escape') { box.value = ''; box.blur(); } }}
+            onBlur={(e) => { if (e.target.value.trim()) commit([...links, e.target.value]); setAdding(false); }} />
+        : <Button onClick={() => setAdding(true)} className="flex items-center gap-1 px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground"><Plus className="h-3.5 w-3.5" />{links.length ? 'Add another link' : 'Add link'}</Button>}
+    </div>
+  );
+}
+
+/** The letter of motivation that goes with an application: a button that opens it, and a list to choose or change it. */
+function LetterCell({ app, letters, onPick, className }: { app: App; letters: LetterOption[]; onPick: (id: string | null) => void; className: string }) {
+  const linked = letters.find((l) => l.id === app.letter_id); // a deleted letter counts as none
+  return (
+    <div className="w-52 space-y-1 py-1">
+      {linked && <Link to="/preparation" search={{ tab: 'motivation', letter: linked.id }} title={linked.name} className="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"><FileText className="h-3.5 w-3.5" />Open letter</Link>}
+      <select aria-label={`Letter of motivation for ${app.Position || app.Company}`} title={linked?.name} value={linked?.id ?? ''} onChange={(e) => onPick(e.target.value || null)} className={`${className} truncate text-xs text-muted-foreground`}>
+        <option value="">{linked ? 'No letter' : 'Choose a letter…'}</option>
+        {letters.filter((l) => l.kind === MOTIVATION || l === linked).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+      </select>
+    </div>
+  );
+}
+
 function TrackerPage() {
   const [rows, setRows] = useState<App[] | null>(null);
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
@@ -61,6 +105,7 @@ function TrackerPage() {
   }, [rows]);
   const areaKey = (r: App) => { const l = (r.Location || '').trim(); return !l ? 'none' : areaOf[l] ?? 'other'; };
   const [error, setError] = useState('');
+  const [letters, setLetters] = useState<LetterOption[]>([]); // education: letters of motivation to put next to applications
 
   const emails = useServerFn(mailOverview);
   const [mail, setMail] = useState<Overview | null>(null);
@@ -75,6 +120,7 @@ function TrackerPage() {
     supabase.auth.getSession().then(async ({ data }) => {
       setSignedIn(!!data.session);
       if (!data.session) return;
+      if (isEdu) void supabase.from('cover_letters').select('id,name,kind').order('created_at', { ascending: false }).then((r) => setLetters((r.data ?? []) as unknown as LetterOption[]));
       await load();
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,22 +205,21 @@ function TrackerPage() {
           {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
           <div className="mt-3 overflow-x-auto rounded-lg glass">
             <table className="w-full text-left text-sm">
-              <thead className="text-xs text-muted-foreground"><tr>{[...(isEdu ? ['University or provider', 'Course or grant'] : ['Company', 'Position']), 'Location', 'Date applied', isEdu ? 'Deadline' : 'Closing date', 'Status', isEdu ? 'Fees or funding' : 'Salary Range', 'Link(s)', 'Interview Date', ''].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead>
+              <thead className="text-xs text-muted-foreground"><tr>{[...(isEdu ? ['University or provider', 'Course or grant', MOTIVATION] : ['Company', 'Position']), 'Location', 'Date applied', isEdu ? 'Deadline' : 'Closing date', 'Status', isEdu ? 'Fees or funding' : 'Salary Range', 'Link(s)', isEdu ? 'Results date' : 'Interview Date', ''].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead>
               <tbody>
                 {shown.map((r) => (
                   <tr key={r.id} className="border-t border-border/50 align-top">
-                    <td className="px-1"><input aria-label="Company" defaultValue={r.Company} onBlur={(e) => e.target.value !== r.Company && save(r.id, { Company: e.target.value })} className={`${cell} font-medium`} /></td>
-                    <td className="px-1"><input aria-label="Position" defaultValue={r.Position ?? ''} onBlur={(e) => e.target.value !== (r.Position ?? '') && save(r.id, { Position: e.target.value || null })} className={cell} /></td>
-                    <td className="px-1"><input aria-label="Location" defaultValue={r.Location} onBlur={(e) => e.target.value !== r.Location && save(r.id, { Location: e.target.value })} className={cell} /></td>
+                    {/* Widths are set on the cells: styles.css gives every input min-width 0, so theirs has no effect. */}
+                    <td className="min-w-36 px-1"><input aria-label="Company" title={r.Company} defaultValue={r.Company} onBlur={(e) => e.target.value !== r.Company && save(r.id, { Company: e.target.value })} className={`${cell} font-medium`} /></td>
+                    <td className="min-w-64 px-1"><input aria-label="Position" title={r.Position ?? ''} defaultValue={r.Position ?? ''} onBlur={(e) => e.target.value !== (r.Position ?? '') && save(r.id, { Position: e.target.value || null })} className={cell} /></td>
+                    {isEdu && <td className="px-1"><LetterCell app={r} letters={letters} onPick={(letter_id) => save(r.id, { letter_id })} className={cell} /></td>}
+                    <td className="min-w-28 px-1"><input aria-label="Location" defaultValue={r.Location} onBlur={(e) => e.target.value !== r.Location && save(r.id, { Location: e.target.value })} className={cell} /></td>
                     <td className="px-1"><input aria-label="Date" type="date" defaultValue={r.date?.slice(0, 10) ?? ''} onChange={(e) => save(r.id, { date: e.target.value || null })} className={cell} /></td>
                     <td className="px-1"><input aria-label="Closing date" type="date" defaultValue={r['Closing Date']?.slice(0, 10) ?? ''} onChange={(e) => save(r.id, { 'Closing Date': e.target.value || null })} className={cell} /></td>
                     <td className="px-1"><select aria-label="Status" value={r.Status ?? ''} onChange={(e) => save(r.id, { Status: e.target.value || null })} className={cell}><option value="">—</option>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>{dueText(r) && <div title={`Counts as Rejected (unanswered) ${LIMIT.received} days after the email saying it was received, or ${LIMIT.applied} days after applying when there is no such email`} className="px-1.5 pb-1 text-[11px] text-muted-foreground">{dueText(r)}</div>}</td>
-                    <td className="px-1"><input aria-label="Salary range" defaultValue={r['Salary Range']} onBlur={(e) => e.target.value !== r['Salary Range'] && save(r.id, { 'Salary Range': e.target.value })} className={cell} /></td>
-                    <td className="px-1">
-                      <input aria-label="Links" defaultValue={r['Link(s)']} onBlur={(e) => e.target.value !== r['Link(s)'] && save(r.id, { 'Link(s)': e.target.value })} className={cell} />
-                      {/^https?:\/\//.test(r['Link(s)']) && <a href={r['Link(s)'].split(/\s/)[0]} target="_blank" rel="noreferrer" className="px-1.5 text-xs underline">open</a>}
-                    </td>
-                    <td className="px-1">{r.Status === 'Interviewing' ? <input aria-label="Interview date" type="date" defaultValue={r['Interview Date']?.slice(0, 10) ?? ''} onChange={(e) => save(r.id, { 'Interview Date': e.target.value || null })} className={cell} /> : null}</td>
+                    <td className="min-w-28 px-1"><input aria-label="Salary range" defaultValue={r['Salary Range']} onBlur={(e) => e.target.value !== r['Salary Range'] && save(r.id, { 'Salary Range': e.target.value })} className={cell} /></td>
+                    <td className="px-1"><LinksCell value={r['Link(s)'] ?? ''} onSave={(v) => save(r.id, { 'Link(s)': v })} className={cell} /></td>
+                    <td className="px-1">{isEdu || r.Status === 'Interviewing' ? <input aria-label={isEdu ? 'Results date' : 'Interview date'} type="date" defaultValue={r['Interview Date']?.slice(0, 10) ?? ''} onChange={(e) => save(r.id, { 'Interview Date': e.target.value || null })} className={cell} /> : null}</td>
                     <td className="px-1 py-1"><Button aria-label={`Delete ${r.Company}`} onClick={() => remove(r)} className="rounded p-1.5 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></Button></td>
                   </tr>
                 ))}

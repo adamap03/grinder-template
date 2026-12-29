@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { LETTER_TYPES } from './cover-letter-model';
+import { LETTER_TYPES, MOTIVATION } from './cover-letter-model';
 import { isEdu } from './variant.ts';
 
 const Draft = z.object({
@@ -35,7 +35,7 @@ export const draftCoverLetter = createServerFn({ method: 'POST' })
       const { advertText } = await import('./firms.server');
       const [resume, letters, advert] = await Promise.all([
         userClient(context.userId).from('resumes').select('data').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-        pastLetters(context.userId),
+        pastLetters(context.userId, data.type === 'motivation' ? MOTIVATION : ''),
         data.jobUrl ? advertText(data.jobUrl).catch(() => '') : Promise.resolve(''),
       ]);
       if (!advert.trim() && data.job.trim().length < 30) return { ok: false as const, error: 'That link could not be read (the job site may only show the advert in a browser). Paste the advert text instead.' };

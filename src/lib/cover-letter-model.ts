@@ -30,6 +30,11 @@ const EDU_LETTER_TYPES: LetterTypeSpec[] = [
     guide: "A UK master's personal statement. Open with a specific interest in the subject, not a childhood story or a quotation. Show why this course (named modules, staff, projects or facilities from the page), how the undergraduate degree, dissertation, projects and work prepare the candidate, and what they will do with it. Continuous prose, no greeting or sign-off. 500-700 words unless the page gives a limit, which must be kept.",
   },
   {
+    id: 'motivation', name: 'Letter of motivation', statement: true,
+    blurb: 'For one programme: why this course, what you bring and what you hope to gain.',
+    guide: 'A letter of motivation for one named programme at a European university. Say why this programme at this university (named courses, tracks, staff or facilities from the page), what the candidate hopes to gain, and how their studies, work, projects and interests prepare them for it, as a short account of how they got here. Continuous prose, no greeting or sign-off. Under 500 words unless the page gives a limit, which must be kept.',
+  },
+  {
     id: 'phd', name: 'PhD or research application',
     blurb: 'A letter for a studentship or to a possible supervisor.',
     guide: 'A cover letter for a UK PhD or research studentship, or to a possible supervisor. Lead with the project or research area and the question that interests the candidate, then research skills with evidence (dissertation, methods, software, fieldwork), fit with the group or supervisor, and readiness for independent work. Precise and modest about what is not yet known. One page.',
@@ -48,8 +53,15 @@ const EDU_LETTER_TYPES: LetterTypeSpec[] = [
 export const LETTER_TYPES = isEdu ? EDU_LETTER_TYPES : CAREERS_TYPES;
 export type LetterType = string;
 export const isStatement = (l: { type: string }) => !!LETTER_TYPES.find((t) => t.id === l.type)?.statement;
-/** What one of these is called in names and files. */
-export const LETTER_NOUN = isEdu ? 'Statement' : 'Cover letter';
+/** Education: letters of motivation have their own heading in Preparation. The same words are the letter type's name, the
+ *  document kind and the value of the Notion "kind" column; everything else in the table is a personal statement. */
+export const MOTIVATION = 'Letter of motivation';
+export const typesFor = (motivation: boolean) => LETTER_TYPES.filter((t) => (t.id === 'motivation') === motivation);
+/** What a letter is called in lists and files; a title that already says "Letter of motivation" gets no prefix. */
+export const letterName = (l: { type: string; company: string; role: string }, sep = ' – ') => [
+  /^letter of motivation/i.test(l.role) ? '' : l.type === 'motivation' ? MOTIVATION : isEdu ? 'Statement' : 'Cover letter',
+  l.company, l.role || (l.company ? '' : 'draft'),
+].filter(Boolean).join(sep);
 
 export const LetterFormatSchema = z.object({
   font: z.enum(['Arial', 'Georgia', 'Helvetica', 'Times New Roman']),
@@ -99,7 +111,7 @@ export function letterText(l: Letter): string {
     .join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-const fileName = (l: Letter) => `${LETTER_NOUN} - ${[l.company, l.role].filter(Boolean).join(' - ') || 'draft'}`.replace(/[\\/:*?"<>|]/g, '');
+const fileName = (l: Letter) => letterName(l, ' - ').replace(/[\\/:*?"<>|]/g, '');
 const jsFont = (f: LetterFormat['font']) => (f === 'Georgia' || f === 'Times New Roman' ? 'times' : 'helvetica');
 
 export async function letterPDF(l: Letter) {
